@@ -109,10 +109,11 @@ export const CustomersScreen = forwardRef<
   }, [kind]);
   async function reset() {
     epoch.current++;
-    await grid.current?.stop();
-    update([]);
+    // 조회 조건은 stop()을 기다리기 전에 비운다. 기다린 뒤에 비우면 초기화 직후 입력한 조건이 지워진다.
     setCode('');
     setName('');
+    await grid.current?.stop();
+    update([]);
     setActive('');
     setBusy(false);
   }

@@ -94,11 +94,13 @@ export const RegistrationScreen = forwardRef<ScreenHandle, Props>(function Regis
     setSFilter(['', '']);
   }
   async function reset() {
+    // 조회 조건은 기다리기 전에 먼저 비운다. stop()은 한 틱 뒤에 끝나므로, 그 뒤에 비우면
+    // 초기화 직후 입력한 조건까지 지워져 다음 재조회가 전체 목록을 가져온다(2026-11-29 간헐 실패 원인).
+    setCode('');
+    setName('');
     // ?.는 그리드가 연결되어 있을 때만 호출한다. 입력 중인 셀을 확정한 뒤 목록을 비운다.
     await leftGrid.current?.stop();
     updateRows([]);
-    setCode('');
-    setName('');
     setSelected('');
     clearRight();
   }

@@ -160,11 +160,21 @@ const assert = require('node:assert/strict');
     await expect(successToast).toHaveCount(1);
     await successToast.first().getByRole('button', { name: '알림 닫기' }).click();
     await expect(successToast).toHaveCount(0);
+    // 초기화 직후 입력한 조회 조건이 늦게 끝난 초기화에 지워지면 저장 뒤 재조회가 전체 목록을 가져왔다(간헐 실패).
+    // 0ms 타이머(그리드 stop의 한 틱 대기)를 잠시 300ms로 늦춰 그 순서를 매번 재현한 뒤 조건이 남는지 본다.
+    await page.evaluate(() => {
+      const original = window.setTimeout;
+      window.__restoreTimeout = () => (window.setTimeout = original);
+      window.setTimeout = (fn, ms, ...rest) => original(fn, ms ? ms : 300, ...rest);
+    });
     await tool.getByRole('button', { name: '초기화', exact: true }).click();
-    await active()
+    const menuCode = active()
       .locator('.register-left .query-bar')
-      .getByLabel('메뉴코드', { exact: true })
-      .fill(name + '_menu');
+      .getByLabel('메뉴코드', { exact: true });
+    await menuCode.fill(name + '_menu');
+    await page.waitForTimeout(500);
+    await page.evaluate(() => window.__restoreTimeout());
+    await expect(menuCode).toHaveValue(name + '_menu');
     let key = await newRow();
     const left = active().locator('[aria-label="메뉴 등록"]');
     await expect(
