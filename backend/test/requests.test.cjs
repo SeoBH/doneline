@@ -407,6 +407,29 @@ test('monthly report summarizes the current month and exports Excel', async () =
   assert.equal(wb.getWorksheet('요약').getRow(4).getCell(9).value, '평균 처리 시간(분)');
 });
 
+test('ops stats count this workspace only and judge in-use and export months', async () => {
+  const { collectOpsStats, hasThreeConsecutive } = require('../dist/ops-stats');
+  const month = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 7);
+  // 앱 계정 + 워크스페이스 지정이면 행 수준 보안 때문에 이 업체 한 줄만 보여야 한다.
+  const rows = await db.snapshot((c) => collectOpsStats(c), ws);
+  assert.equal(rows.length, 1);
+  const r = rows[0];
+  assert.equal(r.code, prefix.replace('_', '-'));
+  assert.equal(r.requests, 3);
+  assert.equal(r.days_to_first_request, 0);
+  // 30일 요청 3건(<5)이지만 고객 확인 완료 1건이 있어 실사용으로 본다.
+  assert.equal(r.closed_30d, 1);
+  assert.equal(r.in_use, true);
+  assert.deepEqual(r.active, { 7: true, 14: true, 30: true });
+  // 바로 앞 테스트의 엑셀 내보내기(REPORT_EXPORT 성공)가 이번 달로 잡힌다.
+  assert.deepEqual(r.export_months, [month]);
+  assert.equal(r.export_3_months, false);
+  assert.equal((await db.snapshot((c) => collectOpsStats(c, [r.code]), ws)).length, 0);
+  // 해를 넘기는 연속도 인정하고, 한 달이라도 비면 연속이 아니다.
+  assert.equal(hasThreeConsecutive(['2026-11', '2026-12', '2027-01']), true);
+  assert.equal(hasThreeConsecutive(['2026-09', '2026-10', '2026-12']), false);
+});
+
 test('resolved requests close automatically after the confirmation period', async () => {
   const { Requests, AUTO_CLOSE_DAYS } = require('../dist/requests');
   const scope = (await get(u1, 'requests/portal').expect(200)).body.scopes[0];
