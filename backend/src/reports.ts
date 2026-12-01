@@ -87,6 +87,173 @@ const rate = (met: number, total: number) => (total ? Math.round((met / total) *
 const kst = (v: Date | null) => (v ? new Date(new Date(v).getTime() + 9 * 3600 * 1000) : null);
 const DATE_FORMAT = 'yyyy-mm-dd hh:mm';
 
+/**
+ * SUMMARY_SQL 결과(고객사별 건수)에 준수율을 붙이고 합계 행을 만든다. DB 없이 계산만 하므로 견본 생성(report-sample.cjs)에서도 쓴다.
+ * any[]: DB 조회 결과 행을 열 이름 그대로 받는다(pg 결과와 같은 모양).
+ */
+export function summarize(raw: any[]) {
+  const rows = raw.map((r) => ({
+    ...r,
+    resolveRate: rate(r.resolve_met, r.resolved),
+    responseRate: rate(r.response_met, r.response_total),
+  }));
+  // 전체 합계 행. 비율은 고객사별 비율의 평균이 아니라 건수 합으로 다시 계산한다.
+  const sum = (k: string) => rows.reduce((t, r) => t + (r[k] || 0), 0);
+  const resolved = sum('resolved');
+  const total = {
+    created: sum('created'),
+    resolved,
+    closed: sum('closed'),
+    auto_closed: sum('auto_closed'),
+    open_now: sum('open_now'),
+    resolveRate: rate(sum('resolve_met'), resolved),
+    responseRate: rate(sum('response_met'), sum('response_total')),
+    // 전체 평균은 고객사별 평균을 처리 건수로 가중해 다시 구한다.
+    avg_resolve_hours: resolved
+      ? Math.round(
+          (rows.reduce((t, r) => t + (r.avg_resolve_hours || 0) * r.resolved, 0) / resolved) * 100,
+        ) / 100
+      : null,
+    avg_resolve_minutes: resolved
+      ? Math.round(
+          rows.reduce((t, r) => t + (r.avg_resolve_minutes || 0) * r.resolved, 0) / resolved,
+        )
+      : null,
+  };
+  return { rows, total };
+}
+
+/**
+ * 엑셀 파일 생성. 요약 시트(고객사별 지표)와 요청 목록 시트로 구성한다.
+ * 입력: 업체 이름, 조회 월, summarize() 결과, DETAIL_SQL 결과 행. sample=true면 제목에 '견본(가상 데이터)'와 안내 한 줄을 더한다.
+ * DB·감사 기록과 무관한 순수 변환이라 실제 내려받기(Reports.workbook)와 견본 생성이 같은 모양을 공유한다.
+ */
+export async function buildWorkbook({
+  workspace,
+  month,
+  summary,
+  details,
+  sample = false,
+}: {
+  workspace: string;
+  month: string;
+  summary: ReturnType<typeof summarize>;
+  details: any[];
+  sample?: boolean;
+}) {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Doneline';
+  const head = (ws: ExcelJS.Worksheet) => {
+    // 머리글 행 강조와 틀 고정(스크롤해도 머리글이 보이게).
+    ws.getRow(ws.rowCount).font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    ws.getRow(ws.rowCount).eachCell((cell) => {
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF17627E' } };
+    });
+    ws.views = [{ state: 'frozen', ySplit: ws.rowCount }];
+  };
+  const s = wb.addWorksheet('요약');
+  s.addRow([
+    `${workspace} 월간 요청 처리 리포트 (${month})${sample ? ' — 견본(가상 데이터)' : ''}`,
+  ]).font = {
+    bold: true,
+    size: 14,
+  };
+  s.addRow([
+    '기준: 한국 시간, 처리 완료=담당자 완료 처리, SLA 준수율=기한 내 건수/대상 건수, 평균 처리 시간은 같은 값을 시간·분 두 단위로 표시',
+  ]);
+  if (sample)
+    s.addRow([
+      '이 파일은 가상 데이터로 만든 견본입니다. 업체·고객사·사람 이름은 모두 지어낸 것입니다.',
+    ]);
+  s.addRow([]);
+  s.addRow([
+    '고객사',
+    '등록',
+    '처리 완료',
+    '고객 확인 완료',
+    '자동 완료',
+    '처리 SLA 준수율(%)',
+    '첫 응답 SLA 준수율(%)',
+    '평균 처리 시간(시간)',
+    '평균 처리 시간(분)',
+    '현재 진행 중',
+  ]);
+  head(s);
+  for (const r of summary.rows)
+    s.addRow([
+      r.customer_name,
+      r.created,
+      r.resolved,
+      r.closed,
+      r.auto_closed,
+      r.resolveRate,
+      r.responseRate,
+      r.avg_resolve_hours,
+      r.avg_resolve_minutes,
+      r.open_now,
+    ]);
+  const t = summary.total;
+  s.addRow([
+    '합계',
+    t.created,
+    t.resolved,
+    t.closed,
+    t.auto_closed,
+    t.resolveRate,
+    t.responseRate,
+    t.avg_resolve_hours,
+    t.avg_resolve_minutes,
+    t.open_now,
+  ]).font = { bold: true };
+  s.columns.forEach((col, i) => (col.width = i === 0 ? 28 : 18));
+  const d = wb.addWorksheet('요청 목록');
+  d.addRow([
+    '번호',
+    '고객사',
+    '법인',
+    '부서',
+    '제목',
+    '구분',
+    '우선순위',
+    '상태',
+    '요청자',
+    '담당자',
+    '등록',
+    '첫 응답',
+    '응답 기한',
+    '처리 완료',
+    '처리 기한',
+    '종료(확인·자동 완료·취소)',
+    '처리 SLA(준수/초과)',
+  ]);
+  head(d);
+  for (const r of details)
+    d.addRow([
+      r.request_no,
+      r.customer_name,
+      r.corporation_name,
+      r.department_name,
+      r.title,
+      CATEGORY[r.category],
+      PRIORITY[r.priority],
+      // 자동 완료는 고객이 직접 확인한 완료와 구분해 표시한다.
+      r.auto_closed ? '완료(자동)' : STATUS[r.status],
+      r.requester_name,
+      r.assignee_name || '',
+      kst(r.created_at),
+      kst(r.first_response_at),
+      kst(r.response_due_at),
+      kst(r.resolved_at),
+      kst(r.due_at),
+      kst(r.closed_at),
+      r.resolved_at ? (new Date(r.resolved_at) <= new Date(r.due_at) ? '준수' : '초과') : '',
+    ]);
+  d.columns.forEach((col, i) => (col.width = [8, 18, 14, 14, 36][i] ?? 16));
+  // 11~16번째 칸(등록~종료)은 날짜 칸이다. 엑셀이 '2026-11-15 02:11'처럼 보이도록 표시 형식을 준다.
+  for (let i = 11; i <= 16; i++) d.getColumn(i).numFmt = DATE_FORMAT;
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}
+
 @Injectable()
 export class Reports {
   constructor(
@@ -101,36 +268,7 @@ export class Reports {
       throw new BadRequestException('고객사를 확인해 주세요.');
   }
   private async summary(c: PoolClient, month: string, customerId: string) {
-    const rows = (await c.query(SUMMARY_SQL, [month, customerId])).rows.map((r) => ({
-      ...r,
-      resolveRate: rate(r.resolve_met, r.resolved),
-      responseRate: rate(r.response_met, r.response_total),
-    }));
-    // 전체 합계 행. 비율은 고객사별 비율의 평균이 아니라 건수 합으로 다시 계산한다.
-    const sum = (k: string) => rows.reduce((t, r) => t + (r[k] || 0), 0);
-    const resolved = sum('resolved');
-    const total = {
-      created: sum('created'),
-      resolved,
-      closed: sum('closed'),
-      auto_closed: sum('auto_closed'),
-      open_now: sum('open_now'),
-      resolveRate: rate(sum('resolve_met'), resolved),
-      responseRate: rate(sum('response_met'), sum('response_total')),
-      // 전체 평균은 고객사별 평균을 처리 건수로 가중해 다시 구한다.
-      avg_resolve_hours: resolved
-        ? Math.round(
-            (rows.reduce((t, r) => t + (r.avg_resolve_hours || 0) * r.resolved, 0) / resolved) *
-              100,
-          ) / 100
-        : null,
-      avg_resolve_minutes: resolved
-        ? Math.round(
-            rows.reduce((t, r) => t + (r.avg_resolve_minutes || 0) * r.resolved, 0) / resolved,
-          )
-        : null,
-    };
-    return { rows, total };
+    return summarize((await c.query(SUMMARY_SQL, [month, customerId])).rows);
   }
   async monthly(req: AppRequest, month: string, customerId: string) {
     this.check(req, month, customerId);
@@ -139,7 +277,7 @@ export class Reports {
       return { month, customers, ...(await this.summary(c, month, customerId)) };
     });
   }
-  /** 엑셀 파일 생성. 요약 시트(고객사별 지표)와 요청 목록 시트로 구성한다. */
+  /** 엑셀 내려받기: 데이터 조회와 감사 기록(REPORT_EXPORT)을 한 트랜잭션에서 하고, 파일 모양은 buildWorkbook에 맡긴다. */
   async workbook(req: AppRequest, month: string, customerId: string) {
     this.check(req, month, customerId);
     const { summary, details, workspace } = await this.db.tx(async (c) => ({
@@ -157,106 +295,7 @@ export class Reports {
         c,
       ),
     }));
-    const wb = new ExcelJS.Workbook();
-    wb.creator = 'Doneline';
-    const head = (ws: ExcelJS.Worksheet) => {
-      // 머리글 행 강조와 틀 고정(스크롤해도 머리글이 보이게).
-      ws.getRow(ws.rowCount).font = { bold: true, color: { argb: 'FFFFFFFF' } };
-      ws.getRow(ws.rowCount).eachCell((cell) => {
-        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF17627E' } };
-      });
-      ws.views = [{ state: 'frozen', ySplit: ws.rowCount }];
-    };
-    const s = wb.addWorksheet('요약');
-    s.addRow([`${workspace} 월간 요청 처리 리포트 (${month})`]).font = { bold: true, size: 14 };
-    s.addRow(['기준: 한국 시간, 처리 완료=담당자 완료 처리, SLA 준수율=기한 내 건수/대상 건수']);
-    s.addRow([]);
-    s.addRow([
-      '고객사',
-      '등록',
-      '처리 완료',
-      '고객 확인 완료',
-      '자동 완료',
-      '처리 SLA 준수율(%)',
-      '첫 응답 SLA 준수율(%)',
-      '평균 처리 시간(시간)',
-      '평균 처리 시간(분)',
-      '현재 진행 중',
-    ]);
-    head(s);
-    for (const r of summary.rows)
-      s.addRow([
-        r.customer_name,
-        r.created,
-        r.resolved,
-        r.closed,
-        r.auto_closed,
-        r.resolveRate,
-        r.responseRate,
-        r.avg_resolve_hours,
-        r.avg_resolve_minutes,
-        r.open_now,
-      ]);
-    const t = summary.total;
-    s.addRow([
-      '합계',
-      t.created,
-      t.resolved,
-      t.closed,
-      t.auto_closed,
-      t.resolveRate,
-      t.responseRate,
-      t.avg_resolve_hours,
-      t.avg_resolve_minutes,
-      t.open_now,
-    ]).font = { bold: true };
-    s.columns.forEach((col, i) => (col.width = i === 0 ? 28 : 18));
-    const d = wb.addWorksheet('요청 목록');
-    d.addRow([
-      '번호',
-      '고객사',
-      '법인',
-      '부서',
-      '제목',
-      '구분',
-      '우선순위',
-      '상태',
-      '요청자',
-      '담당자',
-      '등록',
-      '첫 응답',
-      '응답 기한',
-      '처리 완료',
-      '처리 기한',
-      '종료(확인·자동 완료·취소)',
-      '처리 SLA(준수/초과)',
-    ]);
-    head(d);
-    for (const r of details)
-      d.addRow([
-        r.request_no,
-        r.customer_name,
-        r.corporation_name,
-        r.department_name,
-        r.title,
-        CATEGORY[r.category],
-        PRIORITY[r.priority],
-        // 자동 완료는 고객이 직접 확인한 완료와 구분해 표시한다.
-        r.auto_closed ? '완료(자동)' : STATUS[r.status],
-        r.requester_name,
-        r.assignee_name || '',
-        kst(r.created_at),
-        kst(r.first_response_at),
-        kst(r.response_due_at),
-        kst(r.resolved_at),
-        kst(r.due_at),
-        kst(r.closed_at),
-        r.resolved_at ? (new Date(r.resolved_at) <= new Date(r.due_at) ? '준수' : '초과') : '',
-      ]);
-    d.columns.forEach((col, i) => (col.width = [8, 18, 14, 14, 36][i] ?? 16));
-    // 11~16번째 칸(등록~종료)은 날짜 칸이다. 엑셀이 '2026-11-15 02:11'처럼 보이도록 표시 형식을 준다.
-    for (let i = 11; i <= 16; i++) d.getColumn(i).numFmt = DATE_FORMAT;
-    return Buffer.from(await wb.xlsx.writeBuffer());
+    return buildWorkbook({ workspace, month, summary, details });
   }
 }
 

@@ -298,6 +298,7 @@ powershell -ExecutionPolicy Bypass -File scripts/deploy-pages.ps1 -Setup
 - 문의 메일은 `doneline.team@gmail.com`입니다(계정이 만들어져야 메일을 받습니다).
 - 화면 그림은 실제 화면을 단순화한 HTML 예시이고, 숫자는 예시 값입니다. 스크립트는 쓰지 않습니다.
 - 요금은 "현재 모든 기능 무료"만 알리고 카드·요금제·혜택 내용은 넣지 않습니다(실제 과금을 시작할 때 페이지를 새로 만듭니다). 자주 묻는 질문에는 요금제가 생기면 30일 전에 알리고 동의한 경우에만 적용한다는 원칙만 둡니다. 셀프 가입 처음 30곳은 앱 내부에 초기 업체로 기록하며(020 마이그레이션) 외부에는 공개하지 않습니다. 운영 슬랙의 가입 알림에만 `초기 업체 n/30`이 붙습니다.
+- 월간 리포트 견본 엑셀(`landing/sample/Doneline_monthly_report_sample.xlsx`)은 `npm.cmd run report:sample`로 다시 만듭니다. DB에 접속하지 않고 가상 데이터로 실제 내려받기와 같은 모양을 만들며, 숫자는 소개 페이지의 월간 리포트 예시 그림과 같습니다(숫자를 바꾸면 그림도 함께 고칩니다). 소개 페이지의 '견본 엑셀 받기' 링크가 이 파일을 가리킵니다.
 - 이 PC에서 미리 보기: `python -m http.server 4100 --bind 127.0.0.1 --directory landing` 후 http://127.0.0.1:4100
 
 ## 자동 검증(GitHub Actions)

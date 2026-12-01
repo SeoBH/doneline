@@ -405,6 +405,43 @@ test('monthly report summarizes the current month and exports Excel', async () =
   // 등록 시각은 글자가 아니라 엑셀 날짜로 들어가야 정렬·필터가 된다(QA DLV2-011).
   assert.ok(list.getRow(2).getCell(11).value instanceof Date);
   assert.equal(wb.getWorksheet('요약').getRow(4).getCell(9).value, '평균 처리 시간(분)');
+  // 실제 내려받기에는 견본 표시가 붙지 않는다(견본 표시는 report-sample.cjs의 sample=true에서만).
+  assert.ok(!String(wb.getWorksheet('요약').getRow(1).getCell(1).value).includes('견본'));
+});
+
+test('sample monthly workbook is marked as fictitious and keeps the real layout', async () => {
+  const ExcelJS = require('exceljs');
+  const { summarize, buildWorkbook } = require('../dist/reports');
+  const summary = summarize([
+    {
+      customer_name: '가상고객',
+      created: 2,
+      resolved: 1,
+      closed: 1,
+      auto_closed: 0,
+      resolve_met: 1,
+    },
+  ]);
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(
+    await buildWorkbook({
+      workspace: '예시',
+      month: '2026-11',
+      summary,
+      details: [],
+      sample: true,
+    }),
+  );
+  const s = wb.getWorksheet('요약');
+  assert.ok(String(s.getRow(1).getCell(1).value).includes('견본(가상 데이터)'));
+  assert.ok(String(s.getRow(3).getCell(1).value).startsWith('이 파일은 가상 데이터로 만든 견본'));
+  // 견본 안내 한 줄만큼 머리글이 내려가고, 시트 이름·열은 실제 파일과 같다.
+  assert.equal(s.getRow(5).getCell(9).value, '평균 처리 시간(분)');
+  assert.deepEqual(
+    wb.worksheets.map((w) => w.name),
+    ['요약', '요청 목록'],
+  );
+  assert.equal(s.getRow(6).getCell(6).value, 100);
 });
 
 test('ops stats count this workspace only and judge in-use and export months', async () => {
