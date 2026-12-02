@@ -83,14 +83,34 @@ export function hasThreeConsecutive(months: string[]): boolean {
 }
 
 /**
+ * 이 집계의 근거인 개인정보처리방침 개정(1장 '업체 단위 이용 현황 통계' 목적) 시행일(한국 날짜).
+ * frontend PolicyLinks.tsx의 PRIVACY_REVISION.date와 같은 날이어야 한다.
+ */
+export const STATS_PURPOSE_FROM = '2026-12-09';
+
+/**
+ * 시행일 전 실행을 막는 관문. 시행일 전에는 방침에 통계 목적이 없으므로 --only로 이름을 댄 시험·샘플 업체만 셀 수 있다.
+ * '빼기(--exclude)'가 아니라 '이것만(--only)'을 요구하는 이유: 빼기 방식은 새로 가입한 실제 업체가 모르는 사이 섞여 들어간다.
+ * today: 한국 날짜 'YYYY-MM-DD'. 돌려주는 값: 막아야 하면 안내 문장, 괜찮으면 null.
+ */
+export function opsStatsGate(today: string, only: string[]): string | null {
+  if (today >= STATS_PURPOSE_FROM || only.length > 0) return null;
+  return `개인정보처리방침 개정 시행일(${STATS_PURPOSE_FROM}) 전에는 시험·샘플 업체만 셀 수 있습니다. --only=sample-test처럼 업체 코드를 지정하세요.`;
+}
+
+/**
  * 받은 연결(트랜잭션)에서 업체별 건수를 읽어 판단 값(활동·실사용·연속 3달)을 붙여 돌려준다. 읽기만 하고 아무것도 쓰지 않는다.
  * exclude: 시험·샘플 업체처럼 세지 않을 업체 코드 목록(예: sample-test).
+ * only: 비어 있지 않으면 이 코드의 업체만 남긴다(시행일 전 관문용, opsStatsGate 참고).
  */
 export async function collectOpsStats(
   c: PoolClient,
   exclude: string[] = [],
+  only: string[] = [],
 ): Promise<OpsStatsRow[]> {
-  const rows = (await c.query(SQL)).rows.filter((r) => !exclude.includes(r.code));
+  const rows = (await c.query(SQL)).rows.filter(
+    (r) => !exclude.includes(r.code) && (only.length === 0 || only.includes(r.code)),
+  );
   return rows.map((r) => ({
     ...r,
     active: Object.fromEntries(

@@ -445,7 +445,12 @@ test('sample monthly workbook is marked as fictitious and keeps the real layout'
 });
 
 test('ops stats count this workspace only and judge in-use and export months', async () => {
-  const { collectOpsStats, hasThreeConsecutive } = require('../dist/ops-stats');
+  const {
+    collectOpsStats,
+    hasThreeConsecutive,
+    opsStatsGate,
+    STATS_PURPOSE_FROM,
+  } = require('../dist/ops-stats');
   const month = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 7);
   // 앱 계정 + 워크스페이스 지정이면 행 수준 보안 때문에 이 업체 한 줄만 보여야 한다.
   const rows = await db.snapshot((c) => collectOpsStats(c), ws);
@@ -462,6 +467,13 @@ test('ops stats count this workspace only and judge in-use and export months', a
   assert.deepEqual(r.export_months, [month]);
   assert.equal(r.export_3_months, false);
   assert.equal((await db.snapshot((c) => collectOpsStats(c, [r.code]), ws)).length, 0);
+  // --only: 지정한 코드만 남긴다(다른 코드를 지정하면 이 업체도 빠진다).
+  assert.equal((await db.snapshot((c) => collectOpsStats(c, [], [r.code]), ws)).length, 1);
+  assert.equal((await db.snapshot((c) => collectOpsStats(c, [], ['other-code']), ws)).length, 0);
+  // 방침 시행일 전에는 --only 없이 실행할 수 없고, 시행일 당일부터는 막지 않는다.
+  assert.match(opsStatsGate('2026-12-08', []), /--only/);
+  assert.equal(opsStatsGate('2026-12-08', ['sample-test']), null);
+  assert.equal(opsStatsGate(STATS_PURPOSE_FROM, []), null);
   // 해를 넘기는 연속도 인정하고, 한 달이라도 비면 연속이 아니다.
   assert.equal(hasThreeConsecutive(['2026-11', '2026-12', '2027-01']), true);
   assert.equal(hasThreeConsecutive(['2026-09', '2026-10', '2026-12']), false);
