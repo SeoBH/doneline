@@ -1,11 +1,12 @@
 /**
  * 이용약관(/terms)·개인정보처리방침(/privacy) 화면(QA DL-005, 2026-11-27 시행, 무료 베타 기준).
+ * 방침 개정(2026-12-09 시행, 12-02 공지)은 날짜로 갈라 보여 준다: PolicyLinks.tsx의 PRIVACY_REVISION 참고.
  * 로그인과 상관없이 누구나 읽는 공개 문서라 main.tsx가 주소(pathname)만 보고 앱 대신 이 화면을 그린다.
  * 서버에 묻는 것이 없다: 서버(대표님 PC)가 꺼져 있어도 열려야 하기 때문이다. 문의 메일은 빌드 때 들어간다(PolicyLinks.tsx).
  * 내용은 저장소 코드·DB 구조 기준 사실만 쓴다. 기능·외부 서비스가 바뀌면 이 파일과 시행일·변경 이력을 함께 고친다.
  * 유료 전환 때는 사업자 정보(상호·대표자·주소·사업자번호·통신판매업 신고번호)와 요금·청약철회 조항을 더해 새 버전으로 시행한다.
  */
-import { CONTACT_EMAIL } from './PolicyLinks';
+import { CONTACT_EMAIL, PRIVACY_REVISION, todayKst } from './PolicyLinks';
 
 const EFFECTIVE = '2026년 11월 27일';
 
@@ -18,10 +19,31 @@ function Contact() {
 }
 
 function Privacy() {
+  // revised: 개정 시행일이 지났는지(한국 날짜). 전에는 현행 본문 + 아래 예고 상자, 뒤에는 개정 본문.
+  // 서버에 묻지 않는 화면이라 날짜로만 나눈다(PolicyLinks.tsx PRIVACY_REVISION).
+  const revised = todayKst() >= PRIVACY_REVISION.date;
   return (
     <>
       <h1>개인정보처리방침</h1>
-      <p className="policy-meta">시행일 {EFFECTIVE} · 무료 베타 기준</p>
+      <p className="policy-meta">
+        시행일 {revised ? PRIVACY_REVISION.label : EFFECTIVE} · 무료 베타 기준
+      </p>
+      {!revised && (
+        <div className="policy-upcoming">
+          <strong>변경 예정({PRIVACY_REVISION.label} 시행)</strong>
+          <ul>
+            <li>
+              1장: 서비스 이용 기록의 목적에 ‘서비스 개선을 위한 업체 단위 이용 현황 통계’를 더하고,
+              통계를 만드는 방식을 적습니다.
+            </li>
+            <li>
+              5장: 운영자가 데이터베이스에 기술적으로 접근하는 경우(장애 대응, 업체 요청 처리, 보안
+              점검, 업체 단위 이용 현황 집계)와 그 밖의 목적으로 자료를 열람하지 않는다는 문장을
+              더합니다.
+            </li>
+          </ul>
+        </div>
+      )}
       <p>
         Doneline(이하 “서비스”)은 유지보수·IT 서비스 업체와 그 고객사가 요청을 주고받는 업무용
         서비스입니다. 서비스 운영자(이하 “운영자”)는 「개인정보 보호법」에 따라 이용자의 개인정보를
@@ -63,7 +85,10 @@ function Privacy() {
           <tr>
             <td>자동 생성</td>
             <td>서비스 이용 기록(누가·언제·어떤 화면과 기능을 썼는지, 성공 여부)</td>
-            <td>보안 사고 확인, 오류 대응</td>
+            <td>
+              보안 사고 확인, 오류 대응
+              {revised && ', 서비스 개선을 위한 업체 단위 이용 현황 통계'}
+            </td>
           </tr>
           <tr>
             <td>자동 생성</td>
@@ -75,6 +100,13 @@ function Privacy() {
       <ul>
         <li>비밀번호는 원문을 저장하지 않고 되돌릴 수 없는 값(해시)으로만 저장합니다.</li>
         <li>이용 기록에는 IP 주소와 브라우저 정보를 저장하지 않습니다.</li>
+        {/* 집계 항목은 backend/src/ops-stats.ts의 SQL과 맞춘다(항목이 바뀌면 이 문장도 고친다). */}
+        {revised && (
+          <li>
+            이용 현황 통계는 업체별 가입일, 고객사·요청·완료 건수, 마지막 활동일, 리포트를 내려받은
+            달만 세며, 사람별 값은 만들지 않습니다.
+          </li>
+        )}
         <li>광고·마케팅에 쓰지 않으며, 동의 없이 광고 메일을 보내지 않습니다.</li>
         <li>
           만 14세 미만 아동의 개인정보는 받지 않습니다. 업무용 서비스이므로 만 14세 미만은 가입할 수
@@ -184,6 +216,15 @@ function Privacy() {
         것입니다. 이 정보에 대해서는 업체가 개인정보처리자이고, 운영자는 업체를 위해 처리하는
         수탁자입니다. 운영자는 이용약관 제8조의 위탁 조건에 따라 서비스 제공 목적으로만 처리합니다.
       </p>
+      {/* 소개 페이지 FAQ("DB 관리자는 기술적으로 전체 접근 가능")와 맞춘 문장. 'DB 접근 기록을 남긴다'는 쓰지 않는다:
+          DB 관리 계정의 직접 조회는 기록하지 않는다(pgaudit 없음). */}
+      {revised && (
+        <p>
+          운영자는 서비스 장애 대응, 업체의 요청 처리, 보안 점검, 업체 단위 이용 현황 집계가 필요한
+          경우에 한해 데이터베이스에 기술적으로 접근할 수 있으며, 그 밖의 목적으로 이용자의 자료를
+          열람하지 않습니다.
+        </p>
+      )}
 
       <h2>6. 쿠키</h2>
       <ul>
@@ -232,7 +273,11 @@ function Privacy() {
       <p>
         이 방침을 바꾸면 시행 7일 전(이용자에게 불리한 변경은 30일 전)에 서비스 화면에 알립니다.
       </p>
-      <p className="policy-meta">변경 이력: {EFFECTIVE} 최초 시행</p>
+      <p className="policy-meta">
+        변경 이력: {EFFECTIVE} 최초 시행 · {PRIVACY_REVISION.label} 개정
+        {revised ? '' : ' 예정'}({PRIVACY_REVISION.announced} 공지, 1장 이용 현황 통계 목적·5장
+        운영자 기술적 접근)
+      </p>
     </>
   );
 }

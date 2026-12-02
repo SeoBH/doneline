@@ -178,10 +178,24 @@ const path = require('node:path');
     await signup.getByRole('button', { name: '가입 신청', exact: true }).click();
     await expect(signup.getByRole('status').filter({ hasText: '가입 신청이 완료' })).toBeVisible();
     // 공개 문서 화면: 로그인 없이 열리고 제목·시행일이 보인다. 가입 화면은 뒤에서 다시 쓰므로 새 탭에서 연다.
+    // 방침 개정(2026-12-09 시행)은 날짜로 화면이 갈리므로 clock.setFixedTime(브라우저의 현재 시각 고정)으로 시행 전·후를 모두 본다.
+    for (const [now, effective, revised] of [
+      ['2026-12-05T12:00:00+09:00', '2026년 11월 27일', false],
+      ['2026-12-09T00:30:00+09:00', '2026년 12월 9일', true],
+    ]) {
+      const doc = await browser.newPage();
+      await doc.clock.setFixedTime(new Date(now));
+      await doc.goto('http://127.0.0.1:3002/privacy');
+      await expect(doc.getByRole('heading', { level: 1, name: '개인정보처리방침' })).toBeVisible();
+      await expect(doc.getByText(`시행일 ${effective}`)).toBeVisible();
+      await expect(doc.getByText('변경 예정(2026년 12월 9일 시행)')).toHaveCount(revised ? 0 : 1);
+      await expect(doc.getByText(/데이터베이스에 기술적으로 접근할 수 있으며/)).toHaveCount(revised ? 1 : 0);
+      // 로그인 화면 아래 공지 한 줄(시행 7일 전부터 보인다).
+      await doc.goto('http://127.0.0.1:3002/');
+      await expect(doc.locator('.policy-notice')).toContainText(revised ? '시행)' : '시행 예정');
+      await doc.close();
+    }
     const doc = await browser.newPage();
-    await doc.goto('http://127.0.0.1:3002/privacy');
-    await expect(doc.getByRole('heading', { level: 1, name: '개인정보처리방침' })).toBeVisible();
-    await expect(doc.getByText(/시행일 2026년 11월 27일/)).toBeVisible();
     await doc.goto('http://127.0.0.1:3002/terms');
     await expect(doc.getByRole('heading', { level: 1, name: '이용약관' })).toBeVisible();
     await doc.close();

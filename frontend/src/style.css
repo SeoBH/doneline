@@ -1436,6 +1436,16 @@ header .header-actions span {
 .policy-footer a {
   color: inherit;
 }
+/* 방침 개정 공지 한 줄(PolicyLinks.tsx). 서비스 정보 줄 바로 위, 눈에 띄되 오류처럼 보이지 않게 옅은 파랑. */
+.policy-notice {
+  margin: 16px 0 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #eff6ff;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--color-text);
+}
 /* 가입 폼의 필수 동의 체크: 체크 상자와 문장을 한 줄로, 좁은 화면에서는 문장만 줄바꿈. */
 .policy-consent {
   display: flex;
@@ -1490,6 +1500,17 @@ header .header-actions span {
 .policy-meta {
   color: var(--color-text-muted);
   font-size: 13px;
+}
+/* 개정 시행 전 /privacy 맨 위의 '변경 예정' 상자(로그인 화면 공지와 같은 옅은 파랑). */
+.policy-upcoming {
+  margin: 16px 0;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: #eff6ff;
+  font-size: 14px;
+}
+.policy-upcoming ul {
+  margin: 6px 0 0;
 }
 .policy-nav {
   display: flex;

@@ -14,6 +14,26 @@
  */
 export const CONTACT_EMAIL: string = import.meta.env.VITE_CONTACT_EMAIL || '';
 
+/**
+ * 개인정보처리방침 개정(2026-12-02 CEO 승인). 방침 10장 약속대로 시행 7일 전부터 로그인 화면에 알린다.
+ * 앱에 공지 기능이 없어 코드 상수로 둔다. PolicyScreen은 시행일 전에는 현행 본문 + 예고, 시행일부터 개정 본문을 보여 준다.
+ * 날짜는 'YYYY-MM-DD' 글자로 비교한다(같은 형식이라 사전순 = 날짜순).
+ */
+export const PRIVACY_REVISION = {
+  date: '2026-12-09',
+  label: '2026년 12월 9일',
+  announced: '2026년 12월 2일',
+  summary:
+    '운영자가 데이터베이스에 기술적으로 접근하는 경우를 밝히고, 업체 단위 이용 현황 통계를 처리 목적에 더합니다.',
+};
+/** 로그인 화면 공지를 내리는 날. 시행 뒤에도 2주 더 보여 준다. */
+const NOTICE_UNTIL = '2026-12-23';
+
+/** 오늘 날짜(한국 시간). 브라우저 시간대와 관계없이 UTC에 9시간을 더해 'YYYY-MM-DD'만 자른다. */
+export function todayKst() {
+  return new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
+}
+
 export function PolicyConsent({ disabled }: { disabled?: boolean }) {
   return (
     <label className="policy-consent account-wide">
@@ -36,16 +56,29 @@ export function PolicyConsent({ disabled }: { disabled?: boolean }) {
 
 export function PolicyFooter() {
   const email = CONTACT_EMAIL;
+  const today = todayKst();
   return (
-    <nav className="policy-footer" aria-label="서비스 정보">
-      <span>Doneline</span>
-      <a href="/terms" target="_blank" rel="noopener">
-        이용약관
-      </a>
-      <a href="/privacy" target="_blank" rel="noopener">
-        <strong>개인정보처리방침</strong>
-      </a>
-      {email && <a href={'mailto:' + email}>문의 {email}</a>}
-    </nav>
+    <>
+      {/* 방침 개정 공지 한 줄. 공지 기간(시행 7일 전 ~ NOTICE_UNTIL)에만 보인다. */}
+      {today <= NOTICE_UNTIL && (
+        <p className="policy-notice">
+          개인정보처리방침 변경 안내({PRIVACY_REVISION.label}{' '}
+          {today < PRIVACY_REVISION.date ? '시행 예정' : '시행'}): {PRIVACY_REVISION.summary}{' '}
+          <a href="/privacy" target="_blank" rel="noopener">
+            자세히 보기
+          </a>
+        </p>
+      )}
+      <nav className="policy-footer" aria-label="서비스 정보">
+        <span>Doneline</span>
+        <a href="/terms" target="_blank" rel="noopener">
+          이용약관
+        </a>
+        <a href="/privacy" target="_blank" rel="noopener">
+          <strong>개인정보처리방침</strong>
+        </a>
+        {email && <a href={'mailto:' + email}>문의 {email}</a>}
+      </nav>
+    </>
   );
 }
