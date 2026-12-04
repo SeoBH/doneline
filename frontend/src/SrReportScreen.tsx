@@ -5,7 +5,7 @@
  * 아래 표는 공공 SLA 지표(행정안전부 서비스수준협약 가이드 산식)로, 작업함의 장애·중단 기록(IncidentRecord)으로 계산한다.
  */
 import { forwardRef, useEffect, useImperativeHandle, useState } from 'react';
-import { api } from './api';
+import { api, download as downloadFile } from './api';
 import { Screen, ScreenHandle, ViewState } from './types';
 import { Notify } from './Toasts';
 
@@ -47,25 +47,20 @@ export const SrReportScreen = forwardRef<
       setBusy(false);
     }
   }
-  /** 엑셀은 JSON이 아니라 파일이므로 fetch로 직접 받아 브라우저 다운로드를 만든다. */
+  /** 엑셀 내려받기. 화면 권한 머리글(X-Menu-ID)이 필요해 공통 download()로 받는다(연결 실패·오류 안내도 공통 처리). */
   async function download() {
     setBusy(true);
     try {
-      const res = await fetch('/api/reports/monthly.xlsx' + qs(), {
-        headers: { 'X-Menu-ID': screen.menu_id },
-      });
-      if (!res.ok) throw new Error((await res.json()).message || '다운로드에 실패했습니다.');
-      // Blob(파일 내용)을 임시 주소로 만들어 숨은 링크를 눌러 저장하고, 주소는 바로 해제한다.
-      const url = URL.createObjectURL(await res.blob());
-      const a = document.createElement('a');
-      a.href = url;
       // 내려받은 시각을 파일 이름에 붙인다. 같은 이름이면 브라우저가 '-2'를 붙여 어느 것이 최신인지 헷갈렸다(QA DLV2-011).
       const now = new Date();
       const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}-${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
-      a.download = `Doneline_월간리포트_${month}_${stamp}.xlsx`;
-      a.click();
-      // 브라우저가 저장을 시작할 시간을 준 뒤 임시 주소를 해제한다(바로 해제하면 일부 브라우저에서 저장이 실패한다).
-      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      await downloadFile(
+        'reports/monthly.xlsx' + qs(),
+        `Doneline_월간리포트_${month}_${stamp}.xlsx`,
+        {
+          'X-Menu-ID': screen.menu_id,
+        },
+      );
       notify('엑셀 파일을 내려받았습니다.', 'success');
     } catch (e) {
       notify((e as Error).message, 'error');
