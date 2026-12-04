@@ -1,0 +1,384 @@
+<!doctype html>
+<!--
+  공공 정보시스템 SLA 위약금 계산기(무료 자료). 공공 유지관리 사업자가 한 달 장애 기록을 넣으면
+  행정안전부 「행정·공공기관 정보시스템 서비스수준협약 가이드(2026.6.30.)」 표준안 계산식으로
+  가용률 점수, 월간 평가등급, 월간평가 위약금, 장시간·인적장애 위약금을 미리 계산해 준다.
+  - 입력값은 브라우저 안에서만 계산하고 어디에도 보내지 않는다(서버·저장 없음).
+  - 소개 페이지(index.html)는 스크립트를 쓰지 않지만, 이 계산기는 계산 때문에 이 파일 안의 짧은 스크립트만 쓴다.
+  - 기준값(목표·최소허용수준, 허용시간, 가중치, 부과율)은 가이드 '표준안 예시'다. 실제 협약서 값이 다르면 결과도 다르다.
+  관련: landing.css(공통 스타일), index.html(소개 페이지).
+-->
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1.0" />
+    <title>공공 정보시스템 SLA 위약금 계산기 · Doneline</title>
+    <meta
+      name="description"
+      content="행정안전부 서비스수준협약 가이드(2026.6.30.) 표준안 계산식으로 장애등급별 가용률 점수, 월간 평가등급, 월간평가·장시간장애·인적장애 위약금을 미리 계산합니다. 무료, 입력값은 저장하지 않습니다."
+    />
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"
+    />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="landing.css" />
+    <style>
+      /* 계산기 전용 배치. 색·글꼴·버튼은 landing.css를 그대로 쓴다. */
+      .calc {
+        padding: 40px 0 64px;
+      }
+      .calc h1 {
+        font-size: 28px;
+        margin: 0 0 8px;
+      }
+      .panel {
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 20px 24px;
+        margin: 20px 0;
+        background: var(--surface);
+        /* 휴대폰처럼 좁은 화면에서 표가 넘치면 패널 안에서만 옆으로 밀어 보게 한다. */
+        overflow-x: auto;
+      }
+      @media (max-width: 480px) {
+        .panel {
+          padding: 16px 14px;
+        }
+      }
+      .panel h2 {
+        font-size: 18px;
+        margin: 0 0 12px;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 12px 20px;
+      }
+      label {
+        display: block;
+        font-size: 14px;
+        color: var(--muted);
+      }
+      input,
+      select {
+        width: 100%;
+        margin-top: 4px;
+        padding: 8px 10px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        font: inherit;
+        color: var(--text);
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 14px;
+      }
+      th,
+      td {
+        border-bottom: 1px solid var(--border);
+        padding: 8px 6px;
+        text-align: left;
+      }
+      td input,
+      td select {
+        margin-top: 0;
+      }
+      .num {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      .big-result {
+        font-size: 22px;
+        font-weight: 700;
+      }
+      .warn {
+        color: #b45309;
+      }
+      .note {
+        font-size: 13px;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <header class="top">
+      <div class="wrap top-in">
+        <a class="brand" href="index.html"><span class="logo" aria-hidden="true"></span>Doneline</a>
+      </div>
+    </header>
+
+    <main class="calc">
+      <div class="wrap narrow">
+        <h1>공공 정보시스템 SLA 위약금 계산기</h1>
+        <p class="note">
+          행정안전부 「행정·공공기관 정보시스템 서비스수준협약 가이드(2026.6.30.)」 표준안의 계산식을 따릅니다. 실제
+          협약서의 목표수준·가중치·부과율이 다르면 결과도 달라집니다. 입력한 값은 이 브라우저 안에서만 계산하고 어디에도
+          보내거나 저장하지 않습니다.
+        </p>
+
+        <section class="panel">
+          <h2>1. 계약과 평가 월</h2>
+          <div class="grid">
+            <label
+              >정보시스템 등급
+              <select id="sysGrade">
+                <option value="A12">A1·A2</option>
+                <option value="A3" selected>A3</option>
+                <option value="A4">A4 (SLA 적용 권고)</option>
+              </select>
+            </label>
+            <label
+              >사업 유형
+              <select id="bizType">
+                <option value="single">인프라 또는 응용SW 사업</option>
+                <option value="both">인프라·응용SW 통합 사업</option>
+              </select>
+            </label>
+            <label>유지관리비(원, 위약금 산정 기준 금액) <input id="fee" type="number" min="0" step="1000000" value="300000000" /></label>
+            <label>전체 계약일수 <input id="contractDays" type="number" min="1" value="365" /></label>
+            <label>평가 월의 일수 <input id="monthDays" type="number" min="28" max="31" value="31" /></label>
+            <label>정보시스템 수 <input id="sysCount" type="number" min="1" value="1" /></label>
+            <label>계획된 서비스 중단 작업시간 합계(분) <input id="plannedStop" type="number" min="0" value="0" /></label>
+            <label>가용률 가중치 합계(%, 30 이상) <input id="availWeight" type="number" min="30" max="100" value="30" /></label>
+            <label
+              >선택지표 환산점수 합계(가용률 외, 최대 = 100 − 가용률 가중치)
+              <input id="otherScore" type="number" min="0" max="70" value="70"
+            /></label>
+          </div>
+          <p class="note">
+            선택지표(장애 절차 준수율, 변경 절차 준수율 등)는 기관과 협의해 정하므로 여기서는 환산점수 합계만 받습니다. 모두
+            목표를 달성했다면 100 − 가용률 가중치(기본 70)입니다.
+          </p>
+        </section>
+
+        <section class="panel">
+          <h2>2. 이달 서비스 중단 장애</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>장애등급(보정 후)</th>
+                <th>장애조치시간(분)</th>
+                <th>인적장애</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="incidents"></tbody>
+          </table>
+          <p><button class="btn ghost" type="button" id="addRow">장애 추가</button></p>
+          <p class="note">
+            서비스 중단이 없는 장애와 다른 사업 소관 장애는 넣지 않습니다. 복구 완료일이 속한 달에 넣습니다. 장애등급은 시스템
+            등급과 보정(장애 정도·발생 시간·지역, 최대 2개 등급 하향) 기준에 따라 고릅니다. 반복장애(30일 안 같은 원인
+            누적)는 이 계산에 넣지 않았습니다.
+          </p>
+        </section>
+
+        <section class="panel" aria-live="polite">
+          <h2>3. 계산 결과</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>장애등급</th>
+                <th class="num">가용률</th>
+                <th>평가</th>
+                <th class="num">가중치</th>
+                <th class="num">환산점수</th>
+              </tr>
+            </thead>
+            <tbody id="availRows"></tbody>
+          </table>
+          <p class="big-result" id="monthResult"></p>
+          <table>
+            <thead>
+              <tr>
+                <th>위약금 항목</th>
+                <th class="num">금액(원)</th>
+              </tr>
+            </thead>
+            <tbody id="penaltyRows"></tbody>
+          </table>
+          <p class="note" id="capNote"></p>
+        </section>
+
+        <section class="panel">
+          <h2>계산 방식 (가이드 표준안)</h2>
+          <ul class="note">
+            <li>가용률(%) = (월 가동시간 − 서비스 중단 작업시간 − 장애조치시간) ÷ (월 가동시간 − 서비스 중단 작업시간) × 100. 월 가동시간 = 일수 × 1,440분 × 정보시스템 수.</li>
+            <li>가용률 평가: 목표 이상 A(100점), 최소허용수준 이상 B(80점). 그 밑은 장애조치시간 합계로 C(최대 허용시간 이내, 60점)·D(1·2등급 480분, 3·4등급 720분 이내, 40점)·E(1,440분 이내, 20점)·F(0점).</li>
+            <li>장애조치 최대 허용시간: 1등급 120분, 2등급 180분, 3등급 300분, 4등급 480분. 장애등급별 가중치 비율 2.5·1.7·1·0.6으로 가용률 가중치를 나눕니다. 시스템 등급별 장애등급은 A1·A2 → 1·2·3등급, A3 → 2·3·4등급, A4 → 3·4등급입니다.</li>
+            <li>월간 평가등급: 95점 이상 탁월, 90 이상 우수, 85 이상 보통, 80 이상 미흡, 80 미만 불량.</li>
+            <li>월간평가 위약금 = 유지관리비 × (평가 월 일수 ÷ 계약일수) × 부과율(미흡 10%, 불량 20%). 바로 내지 않고 누적했다가 연간 종합평가 등급에 따라 탁월 전액 면제, 우수 75% 면제, 보통 50% 면제, 미흡·불량 100% 부과합니다.</li>
+            <li>장시간장애 위약금 = 유지관리비 × (1 ÷ 계약일수) × (1 ÷ 1,440) × 지체시간(분) × 장애등급 가중치. 지체시간 = 장애조치시간 − 최대 허용시간. 1·2등급 필수, 3·4등급 권고입니다.</li>
+            <li>인적장애 위약금 = 유지관리비 × (1 ÷ 계약일수) × (1 ÷ 1,440) × 장애조치시간(분) × 장애등급 가중치. 협약에 넣은 경우에만 부과합니다.</li>
+            <li>계약기간 전체 위약금 합계 한도는 계약금액의 30%입니다.</li>
+          </ul>
+          <p class="note">
+            출처: 행정안전부 정보화 표준·지침 자료실, 「행정·공공기관 정보시스템 서비스수준협약 가이드(2026.6.30.)」 제9조~제17조,
+            붙임2·붙임3·붙임4. 이 계산은 참고용이며 협약서와 발주기관 판단이 우선합니다.
+          </p>
+        </section>
+
+        <section class="panel center">
+          <h2>매달 이 계산을 손으로 하고 계신가요?</h2>
+          <p>Doneline은 장애·요청 처리 기록을 남기면 고객사별 월간 실적 보고서를 엑셀로 만들어 드립니다.</p>
+          <p><a class="btn primary" href="index.html">Doneline 알아보기</a></p>
+        </section>
+      </div>
+    </main>
+
+    <footer class="foot">
+      <div class="wrap foot-in">
+        <span>© 2026 Doneline</span>
+        <span
+          ><a href="https://doneline.pages.dev/terms">이용약관</a> ·
+          <a href="https://doneline.pages.dev/privacy"><strong>개인정보처리방침</strong></a></span
+        >
+        <span>문의 <a href="mailto:doneline.team@gmail.com">doneline.team@gmail.com</a></span>
+      </div>
+    </footer>
+
+    <script>
+      // 가이드 표준안 기준값. 장애등급(1~4)별로 정리한다.
+      const MAX_MIN = { 1: 120, 2: 180, 3: 300, 4: 480 }; // 장애조치 최대 허용시간(분), 제14조
+      const RATIO = { 1: 2.5, 2: 1.7, 3: 1, 4: 0.6 }; // 장애등급별 가중치, 제15조
+      // 가용률 목표·최소허용수준(%), 제7조 표. single=인프라 또는 응용SW, both=통합 사업.
+      const LEVEL = {
+        1: { target: 100, single: 99.92, both: 99.9 },
+        2: { target: 100, single: 99.9, both: 99.88 },
+        3: { target: 99.98, single: 99.88, both: 99.86 },
+        4: { target: 99.98, single: 99.85, both: 99.83 },
+      };
+      // 시스템 등급별로 나올 수 있는 장애등급(붙임3 장애등급 산정표: 원래 등급과 1·2개 하향).
+      const GRADES = { A12: [1, 2, 3], A3: [2, 3, 4], A4: [3, 4] };
+
+      const $ = (id) => document.getElementById(id);
+      const num = (id) => Number($(id).value) || 0;
+      const won = (v) => Math.round(v).toLocaleString('ko-KR');
+
+      // 장애 한 줄을 추가한다. 장애등급 선택지는 현재 시스템 등급에서 나올 수 있는 것만 보여 준다.
+      function addRow(grade, minutes, human) {
+        const tr = document.createElement('tr');
+        tr.innerHTML =
+          '<td><select class="g"></select></td>' +
+          '<td><input class="m" type="number" min="0" value="' + (minutes || 0) + '" /></td>' +
+          '<td><input class="h" type="checkbox"' + (human ? ' checked' : '') + ' /></td>' +
+          '<td><button class="btn ghost" type="button">삭제</button></td>';
+        tr.querySelector('button').onclick = () => {
+          tr.remove();
+          calc();
+        };
+        $('incidents').appendChild(tr);
+        fillGrades(tr.querySelector('.g'), grade);
+      }
+
+      function fillGrades(sel, keep) {
+        const list = GRADES[$('sysGrade').value];
+        const want = list.includes(Number(keep)) ? Number(keep) : list[0];
+        sel.innerHTML = list.map((g) => '<option value="' + g + '">' + g + '등급 장애</option>').join('');
+        sel.value = String(want);
+      }
+
+      // 가용률 평가점수. A·B는 가용률로, 그 밑은 그 달 장애조치시간 합계(분)로 C~F를 가른다(붙임2 산정기준).
+      function availScore(g, avail, minutes, biz) {
+        if (avail >= LEVEL[g].target) return ['A', 100];
+        if (avail >= LEVEL[g][biz]) return ['B', 80];
+        if (minutes <= MAX_MIN[g]) return ['C', 60];
+        if (minutes <= (g <= 2 ? 480 : 720)) return ['D', 40];
+        if (minutes <= 1440) return ['E', 20];
+        return ['F', 0];
+      }
+
+      function monthGrade(score) {
+        if (score >= 95) return '탁월';
+        if (score >= 90) return '우수';
+        if (score >= 85) return '보통';
+        if (score >= 80) return '미흡';
+        return '불량';
+      }
+
+      function calc() {
+        const biz = $('bizType').value;
+        const fee = num('fee');
+        const days = Math.max(1, num('contractDays'));
+        const base = num('monthDays') * 1440 * Math.max(1, num('sysCount')) - num('plannedStop');
+        const grades = GRADES[$('sysGrade').value];
+        const ratioSum = grades.reduce((s, g) => s + RATIO[g], 0);
+        const rows = [...$('incidents').querySelectorAll('tr')].map((tr) => ({
+          g: Number(tr.querySelector('.g').value),
+          m: Number(tr.querySelector('.m').value) || 0,
+          h: tr.querySelector('.h').checked,
+        }));
+
+        // ① 장애등급별 가용률과 환산점수
+        let availTotal = 0;
+        $('availRows').innerHTML = grades
+          .map((g) => {
+            const minutes = rows.filter((r) => r.g === g).reduce((s, r) => s + r.m, 0);
+            const avail = base > 0 ? ((base - minutes) / base) * 100 : 0;
+            const [letter, score] = availScore(g, avail, minutes, biz);
+            const weight = (num('availWeight') * RATIO[g]) / ratioSum;
+            const conv = (score * weight) / 100;
+            availTotal += conv;
+            return (
+              '<tr><td>' + g + '등급 장애 (' + minutes + '분)</td><td class="num">' + avail.toFixed(4) +
+              '%</td><td>' + letter + ' (' + score + '점)</td><td class="num">' + weight.toFixed(2) +
+              '%</td><td class="num">' + conv.toFixed(2) + '</td></tr>'
+            );
+          })
+          .join('');
+
+        // ② 월간 합산점수와 평가등급, 월간평가 위약금(미흡 10%, 불량 20%)
+        const otherMax = 100 - num('availWeight');
+        const other = Math.min(num('otherScore'), otherMax);
+        const total = availTotal + other;
+        const grade = monthGrade(total);
+        const rate = grade === '불량' ? 0.2 : grade === '미흡' ? 0.1 : 0;
+        const monthly = fee * (num('monthDays') / days) * rate;
+        $('monthResult').textContent =
+          '월간 합산점수 ' + total.toFixed(2) + '점 · 평가등급 ' + grade + (rate ? ' (위약금 누적 대상)' : '');
+
+        // ③ 장애 건별 위약금. 분당 단가 = 유지관리비 ÷ 계약일수 ÷ 1,440.
+        const perMin = fee / days / 1440;
+        let longSum = 0;
+        let humanSum = 0;
+        const lines = [];
+        rows.forEach((r, i) => {
+          const late = Math.max(0, r.m - MAX_MIN[r.g]);
+          if (late > 0) {
+            const v = perMin * late * RATIO[r.g];
+            longSum += v;
+            lines.push(['장애 ' + (i + 1) + ' 장시간장애 (' + r.g + '등급, 지체 ' + late + '분' + (r.g >= 3 ? ', 3·4등급은 권고' : '') + ')', v]);
+          }
+          if (r.h) {
+            const v = perMin * r.m * RATIO[r.g];
+            humanSum += v;
+            lines.push(['장애 ' + (i + 1) + ' 인적장애 (' + r.g + '등급, ' + r.m + '분)', v]);
+          }
+        });
+        lines.unshift(['월간평가 위약금 (누적 후 연간 종합평가로 확정)', monthly]);
+        lines.push(['이달 합계', monthly + longSum + humanSum]);
+        $('penaltyRows').innerHTML = lines
+          .map(([k, v], i) => '<tr' + (i === lines.length - 1 ? ' style="font-weight:700"' : '') + '><td>' + k + '</td><td class="num">' + won(v) + '</td></tr>')
+          .join('');
+        $('capNote').textContent =
+          '계약기간 전체 위약금 한도(계약금액의 30%): ' + won(fee * 0.3) + '원. 유지관리비와 계약금액이 다르면 계약금액 기준으로 다시 보세요.';
+      }
+
+      // 시스템 등급이 바뀌면 장애등급 선택지를 다시 채운다.
+      $('sysGrade').addEventListener('change', () => {
+        document.querySelectorAll('#incidents .g').forEach((s) => fillGrades(s, s.value));
+        calc();
+      });
+      document.addEventListener('input', calc);
+      document.addEventListener('change', calc);
+      $('addRow').onclick = () => {
+        addRow(null, 0, false);
+        calc();
+      };
+      // 첫 화면 예시: A3 시스템에서 2등급 장애 250분(허용 180분 초과) 1건.
+      addRow(2, 250, false);
+      calc();
+    </script>
+  </body>
+</html>
