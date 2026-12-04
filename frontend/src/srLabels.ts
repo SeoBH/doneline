@@ -33,6 +33,8 @@ export const dateTime = (v: string) =>
 export function eventText(e: any, names: Record<string, string> = {}) {
   if (e.kind === 'CREATED') return '요청을 등록했습니다.';
   if (e.kind === 'ATTACH') return `파일을 첨부했습니다: ${e.body}`;
+  // RECORD: 장애·서비스 중단 기록 변경(업체 내부 이력). body에 서버가 만든 변경 요약이 들어 있다.
+  if (e.kind === 'RECORD') return e.body;
   if (e.kind === 'STATUS')
     return `상태: ${statusLabel[e.from_value] || e.from_value} → ${statusLabel[e.to_value] || e.to_value}`;
   if (e.kind === 'PRIORITY')

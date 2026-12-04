@@ -1,6 +1,9 @@
 /**
  * 월간 리포트. 고객사별 요청 처리 실적(등록·처리·SLA 준수율·평균 처리 시간)을 계산하고 엑셀로 내보낸다.
  * 유지보수 업체가 계약 갱신·정산 때 고객사에 제출하는 근거 자료를 만드는 것이 목적이다.
+ * 공공 SLA 지표: 행정안전부 「서비스수준협약 가이드(2026.6.30.)」 종합서비스수준 정의서(붙임2)의 산식으로
+ * 장애등급별 가용률·서비스 중단 장애 건수·평균 장애시간·최대 허용시간 초과·인적·반복장애·요청 적기 처리율을 계산하고,
+ * 월간 운영보고서 표준안(붙임6)의 '장애 조치 내역' 표를 만든다. 입력은 담당자의 장애·중단 기록(027 마이그레이션)이다.
  * 월 경계는 한국 시간(Asia/Seoul) 기준이다. 워크스페이스 분리는 RLS가 맡고 SYSTEM 계정만 사용한다.
  * 관련: requests.ts(요청 데이터), sla.ts(기한), 015 마이그레이션(SR_REPORT 화면).
  */
@@ -81,6 +84,59 @@ JOIN app.users rq ON rq.id=r.requester_id LEFT JOIN app.users a ON a.id=r.assign
 WHERE (r.created_at>=m.s AND r.created_at<m.e OR r.resolved_at>=m.s AND r.resolved_at<m.e) AND ($2='' OR r.customer_id=$2::bigint)
 ORDER BY c.code,r.request_no`;
 
+/**
+ * 공공 SLA 지표(고객사별). 가이드 정의서의 규칙:
+ * - 장애는 복구 시각(impact_ended_at)이 속한 달에 집계한다("장애복구 완료시간이 해당되는 월의 SLA 평가에 반영").
+ * - 서비스 중단이 없는 장애는 가용률·장애 건수·평균 장애시간·인적·반복장애에서 뺀다. 최대 허용시간 초과 건수는 모든 장애가 대상이다.
+ * - 장애조치시간(분) = 복구 − 발생을 분으로 반올림. 등급별 최대 허용시간: 1등급 120, 2등급 180, 3등급 300, 4등급 480분.
+ * - 인적·반복장애는 서비스 중단 장애 중 담당자가 표시한 건.
+ * - 서비스 중단 작업시간: 서비스 중단이 있는 작업 요청의 중단 시간 합(종료 시각이 속한 달). 가용률 분모에서 뺀다.
+ * - incomplete: 그 달에 처리 완료(resolved_at)됐거나 복구 시각이 그 달인 장애 중 등급·발생·복구 시각이 빠져 지표에 넣지 못한 건
+ *   (기록 보완 안내용). 아래 RECORDS_SQL이 '기록 미완료'로 보여 주는 장애와 같은 조건이다.
+ * - 요청 적기 처리율: 처리 기한(due_at)이 그 달인 작업 요청·문의 중 처리 완료했거나 기한이 지난 건 대비 기한 안에 처리한 건
+ *   ("서비스 요청 처리기한이 해당되는 월의 SLA 평가"). 장애는 장애 지표로 따로 보므로 뺀다. 취소된 요청은 모두 뺀다.
+ */
+const SLA_SQL = `${RANGE},
+r AS (SELECT q.*,round(extract(epoch FROM q.impact_ended_at-q.impact_started_at)/60)::int AS mins,
+  (q.category='INCIDENT' AND q.incident_grade IS NOT NULL AND q.impact_started_at IS NOT NULL AND q.impact_ended_at IS NOT NULL) AS done
+  FROM app.service_requests q WHERE q.status<>'CANCELLED')
+SELECT c.id AS customer_id,c.name AS customer_name,
+  count(*) FILTER (WHERE r.done AND r.outage AND r.impact_ended_at>=m.s AND r.impact_ended_at<m.e)::int AS outage_count,
+  coalesce(sum(r.mins) FILTER (WHERE r.done AND r.outage AND r.impact_ended_at>=m.s AND r.impact_ended_at<m.e),0)::int AS outage_minutes,
+  count(*) FILTER (WHERE r.done AND r.impact_ended_at>=m.s AND r.impact_ended_at<m.e
+    AND r.mins>CASE r.incident_grade WHEN 1 THEN 120 WHEN 2 THEN 180 WHEN 3 THEN 300 ELSE 480 END)::int AS over_limit,
+  count(*) FILTER (WHERE r.done AND r.outage AND r.human_error AND r.impact_ended_at>=m.s AND r.impact_ended_at<m.e)::int AS human_error,
+  count(*) FILTER (WHERE r.done AND r.outage AND r.repeat_failure AND r.impact_ended_at>=m.s AND r.impact_ended_at<m.e)::int AS repeat_failure,
+  coalesce(sum(r.mins) FILTER (WHERE r.done AND r.outage AND r.incident_grade=1 AND r.impact_ended_at>=m.s AND r.impact_ended_at<m.e),0)::int AS g1,
+  coalesce(sum(r.mins) FILTER (WHERE r.done AND r.outage AND r.incident_grade=2 AND r.impact_ended_at>=m.s AND r.impact_ended_at<m.e),0)::int AS g2,
+  coalesce(sum(r.mins) FILTER (WHERE r.done AND r.outage AND r.incident_grade=3 AND r.impact_ended_at>=m.s AND r.impact_ended_at<m.e),0)::int AS g3,
+  coalesce(sum(r.mins) FILTER (WHERE r.done AND r.outage AND r.incident_grade=4 AND r.impact_ended_at>=m.s AND r.impact_ended_at<m.e),0)::int AS g4,
+  coalesce(sum(r.mins) FILTER (WHERE r.category='REQUEST' AND r.outage AND r.impact_ended_at>=m.s AND r.impact_ended_at<m.e),0)::int AS planned_minutes,
+  count(*) FILTER (WHERE r.category='INCIDENT' AND NOT r.done
+    AND (r.resolved_at>=m.s AND r.resolved_at<m.e OR r.impact_ended_at>=m.s AND r.impact_ended_at<m.e))::int AS incomplete,
+  count(*) FILTER (WHERE r.category<>'INCIDENT' AND r.due_at>=m.s AND r.due_at<m.e AND (r.resolved_at IS NOT NULL OR r.due_at<now()))::int AS ontime_total,
+  count(*) FILTER (WHERE r.category<>'INCIDENT' AND r.due_at>=m.s AND r.due_at<m.e AND r.resolved_at<=r.due_at)::int AS ontime_met
+FROM app.customers c CROSS JOIN m LEFT JOIN r ON r.customer_id=c.id
+WHERE ($2='' OR c.id=$2::bigint)
+GROUP BY c.id,c.name,c.code ORDER BY c.code`;
+
+// 장애 조치 내역(월간 운영보고서 표준안 4.1)과 서비스 중단 작업 목록. 위 SLA_SQL과 같은 달 기준이며,
+// 기록이 덜 된 장애(그 달 처리 완료, 등급·시각 누락)도 '기록 미완료'로 함께 보여 보완할 수 있게 한다.
+const RECORDS_SQL = `${RANGE}
+SELECT r.request_no,c.name AS customer_name,r.title,r.category,r.status,r.incident_grade,r.outage,r.impact_started_at,r.impact_ended_at,
+  round(extract(epoch FROM r.impact_ended_at-r.impact_started_at)/60)::int AS mins,
+  r.human_error,r.repeat_failure,r.incident_cause,r.incident_action,a.display_name AS assignee_name,
+  (r.incident_grade IS NOT NULL AND r.impact_started_at IS NOT NULL AND r.impact_ended_at IS NOT NULL) AS done
+FROM app.service_requests r CROSS JOIN m JOIN app.customers c ON c.id=r.customer_id LEFT JOIN app.users a ON a.id=r.assignee_id
+WHERE r.status<>'CANCELLED' AND ($2='' OR r.customer_id=$2::bigint) AND (
+  (r.category='INCIDENT' AND (r.impact_ended_at>=m.s AND r.impact_ended_at<m.e
+    OR (r.resolved_at>=m.s AND r.resolved_at<m.e AND (r.incident_grade IS NULL OR r.impact_started_at IS NULL OR r.impact_ended_at IS NULL))))
+  OR (r.category='REQUEST' AND r.outage AND r.impact_ended_at>=m.s AND r.impact_ended_at<m.e))
+ORDER BY c.code,r.impact_started_at NULLS LAST,r.request_no`;
+
+/** 등급별 장애조치 최대 허용시간(분). 가이드 제14조 표준값. */
+export const GRADE_LIMIT: Record<number, number> = { 1: 120, 2: 180, 3: 300, 4: 480 };
+
 const rate = (met: number, total: number) => (total ? Math.round((met / total) * 1000) / 10 : null);
 // 엑셀 날짜 칸은 '진짜 날짜'로 쓴다. 글자로 쓰면 엑셀에서 날짜 정렬·필터·피벗이 안 된다(QA DLV2-011).
 // 엑셀 날짜에는 시간대가 없으므로 한국 시간(UTC+9)만큼 옮긴 값을 넣어, 받는 사람의 PC 시간대와 무관하게 한국 시각이 보이게 한다.
@@ -133,12 +189,17 @@ export async function buildWorkbook({
   month,
   summary,
   details,
+  sla,
+  records = [],
   sample = false,
 }: {
   workspace: string;
   month: string;
   summary: ReturnType<typeof summarize>;
   details: any[];
+  // 공공 SLA 지표·장애 조치 내역. 없으면(견본 등) 해당 시트를 만들지 않는다.
+  sla?: ReturnType<typeof summarizeSla>;
+  records?: any[];
   sample?: boolean;
 }) {
   const wb = new ExcelJS.Workbook();
@@ -251,7 +312,202 @@ export async function buildWorkbook({
   d.columns.forEach((col, i) => (col.width = [8, 18, 14, 14, 36][i] ?? 16));
   // 11~16번째 칸(등록~종료)은 날짜 칸이다. 엑셀이 '2026-11-15 02:11'처럼 보이도록 표시 형식을 준다.
   for (let i = 11; i <= 16; i++) d.getColumn(i).numFmt = DATE_FORMAT;
+  if (sla) addSlaSheets(wb, head, month, sla, records);
   return Buffer.from(await wb.xlsx.writeBuffer());
+}
+
+/**
+ * 공공 SLA 시트 3개를 더한다: 'SLA 지표'(고객사별), '장애 조치 내역'(월간 운영보고서 표준안 4.1), '서비스 중단 작업'.
+ * head: 머리글 행 강조 함수(buildWorkbook과 같은 모양을 쓰려고 받는다).
+ */
+function addSlaSheets(
+  wb: ExcelJS.Workbook,
+  head: (ws: ExcelJS.Worksheet) => void,
+  month: string,
+  sla: ReturnType<typeof summarizeSla>,
+  records: any[],
+) {
+  const s = wb.addWorksheet('SLA 지표');
+  s.addRow([`공공 정보시스템 SLA 지표 (${month})`]).font = { bold: true, size: 14 };
+  s.addRow([
+    '산식: 행정안전부 「행정·공공기관 정보시스템 서비스수준협약 가이드(2026.6.30.)」 종합서비스수준 정의서. 장애는 복구 시각이 속한 달에 집계하고, 서비스 중단이 없는 장애는 가용률·장애 건수·평균 장애시간에서 뺍니다.',
+  ]);
+  s.addRow([
+    `가용률은 고객사 1곳을 정보시스템 1개로 보고 계산합니다(월 가동시간 ${sla.monthMinutes.toLocaleString('ko-KR')}분 − 서비스 중단 작업시간). 정보시스템이 여러 개이거나 협약서의 기준이 다르면 협약서 방식으로 다시 계산해 주세요. 최대 허용시간: 1등급 120분, 2등급 180분, 3등급 300분, 4등급 480분.`,
+  ]);
+  s.addRow([]);
+  s.addRow([
+    '고객사',
+    '서비스 중단 장애 건수',
+    '평균 장애시간(분)',
+    '최대 허용시간 초과 건수',
+    '인적장애 건수',
+    '반복장애 건수',
+    '1등급 장애조치시간(분)',
+    '2등급 장애조치시간(분)',
+    '3등급 장애조치시간(분)',
+    '4등급 장애조치시간(분)',
+    '서비스 중단 작업시간(분)',
+    '1등급 가용률(%)',
+    '2등급 가용률(%)',
+    '3등급 가용률(%)',
+    '4등급 가용률(%)',
+    '요청 적기 처리율(%)',
+    '기록 미완료 장애',
+  ]);
+  head(s);
+  for (const r of sla.rows)
+    s.addRow([
+      r.customer_name,
+      r.outage_count,
+      r.avgOutage,
+      r.over_limit,
+      r.human_error,
+      r.repeat_failure,
+      r.g1,
+      r.g2,
+      r.g3,
+      r.g4,
+      r.planned_minutes,
+      ...r.availability,
+      r.ontimeRate,
+      r.incomplete,
+    ]);
+  const t = sla.total;
+  s.addRow([
+    '합계',
+    t.outage_count,
+    t.avgOutage,
+    t.over_limit,
+    t.human_error,
+    t.repeat_failure,
+    t.g1,
+    t.g2,
+    t.g3,
+    t.g4,
+    t.planned_minutes,
+    null,
+    null,
+    null,
+    null,
+    t.ontimeRate,
+    t.incomplete,
+  ]).font = { bold: true };
+  s.addRow([]);
+  s.addRow([
+    '평균 장애시간 = 서비스 중단 장애조치시간 합 ÷ 서비스 중단 장애 건수(장애가 없으면 빈칸, 가이드는 이 경우 A로 평가). 요청 적기 처리율 = 처리 기한이 이 달인 작업 요청·문의 중 기한 안에 처리한 비율(요청이 없으면 빈칸, 가이드는 A로 평가). 기록 미완료 장애 = 이 달 처리 완료됐거나 복구된 장애 중 장애등급·발생·복구 시각이 빠진 건으로, 위 지표에 들어가지 않았습니다. 진행 중인 달은 남은 날도 가동시간에 넣어 계산하므로 가용률이 높게 나오며, 달이 끝난 뒤 확정됩니다.',
+  ]);
+  s.columns.forEach((col, i) => (col.width = i === 0 ? 28 : 16));
+  // 가용률은 소수 넷째 자리까지 보여 준다(가이드 평가 구간 경계 99.7222% 등과 그대로 비교).
+  for (let i = 12; i <= 15; i++) s.getColumn(i).numFmt = '0.0000';
+
+  const yn = (v: boolean) => (v ? '예' : '아니요');
+  const inc = wb.addWorksheet('장애 조치 내역');
+  inc.addRow([
+    '발생일시',
+    '복구일시',
+    '고객사',
+    '번호',
+    '제목',
+    '장애등급',
+    '서비스 중단',
+    '장애조치시간(분)',
+    '최대 허용시간 초과',
+    '장애원인',
+    '조치내용',
+    '인적장애',
+    '반복장애',
+    '작업자',
+    '기록 상태',
+  ]);
+  head(inc);
+  for (const r of records.filter((x) => x.category === 'INCIDENT'))
+    inc.addRow([
+      kst(r.impact_started_at),
+      kst(r.impact_ended_at),
+      r.customer_name,
+      r.request_no,
+      r.title,
+      r.incident_grade ? r.incident_grade + '등급' : '',
+      yn(r.outage),
+      r.mins ?? '',
+      r.done ? yn(r.mins > GRADE_LIMIT[r.incident_grade]) : '',
+      r.incident_cause || '',
+      r.incident_action || '',
+      yn(r.human_error),
+      yn(r.repeat_failure),
+      r.assignee_name || '',
+      r.done ? '완료' : '기록 미완료(장애등급·발생·복구 시각 확인)',
+    ]);
+  inc.columns.forEach(
+    (col, i) => (col.width = [16, 16, 18, 8, 32, 10, 10, 14, 14, 30, 30][i] ?? 12),
+  );
+  inc.getColumn(1).numFmt = DATE_FORMAT;
+  inc.getColumn(2).numFmt = DATE_FORMAT;
+
+  const work = wb.addWorksheet('서비스 중단 작업');
+  work.addRow(['중단 시작', '중단 종료', '고객사', '번호', '제목', '중단시간(분)', '작업자']);
+  head(work);
+  for (const r of records.filter((x) => x.category === 'REQUEST'))
+    work.addRow([
+      kst(r.impact_started_at),
+      kst(r.impact_ended_at),
+      r.customer_name,
+      r.request_no,
+      r.title,
+      r.mins,
+      r.assignee_name || '',
+    ]);
+  work.columns.forEach((col, i) => (col.width = [16, 16, 18, 8, 36, 14][i] ?? 12));
+  work.getColumn(1).numFmt = DATE_FORMAT;
+  work.getColumn(2).numFmt = DATE_FORMAT;
+}
+
+/** 'YYYY-MM' 달의 날짜 수(28~31). 가용률의 월 가동시간 = 날짜 수 × 1,440분. */
+export function daysInMonth(month: string) {
+  const [y, m] = month.split('-').map(Number);
+  // Date.UTC(y, m, 0): m월(1~12)의 다음 달 0일 = 그 달 마지막 날.
+  return new Date(Date.UTC(y, m, 0)).getUTCDate();
+}
+
+/**
+ * SLA_SQL 결과(고객사별 분·건수)에 가용률·평균 장애시간·적기 처리율을 붙이고 합계 행을 만든다.
+ * 가용률(%) = (월 가동시간 − 서비스 중단 작업시간 − 그 등급 서비스 중단 장애조치시간) ÷ (월 가동시간 − 서비스 중단 작업시간) × 100.
+ * 정보시스템 단위 기록이 아직 없으므로 고객사 1곳을 정보시스템 1개로 보고 월 가동시간을 잡는다(엑셀에도 명시).
+ * 가용률은 소수 넷째 자리까지 남기고 내림한다. 가이드 평가 구간 경계가 99.7222%처럼 넷째 자리이고(1등급 120분 = 99.7222%),
+ * 반올림하면 99.99996%가 100.0000%로 보여 목표를 달성한 것처럼 읽힐 수 있기 때문이다.
+ * 합계 행은 고객사별 분·건수를 더한 값이다. 가용률은 정보시스템마다 따로 평가하므로 합계 행에는 계산하지 않는다.
+ */
+export function summarizeSla(raw: any[], month: string) {
+  const monthMinutes = daysInMonth(month) * 1440;
+  const avail = (planned: number, mins: number) => {
+    const base = monthMinutes - planned;
+    return base > 0 ? Math.floor(((base - mins) / base) * 1000000) / 10000 : null;
+  };
+  const avg = (mins: number, n: number) => (n ? Math.round((mins / n) * 10) / 10 : null);
+  const rows = raw.map((r) => ({
+    ...r,
+    avgOutage: avg(r.outage_minutes, r.outage_count),
+    availability: [r.g1, r.g2, r.g3, r.g4].map((m: number) => avail(r.planned_minutes, m)),
+    ontimeRate: rate(r.ontime_met, r.ontime_total),
+  }));
+  const sum = (k: string) => rows.reduce((t, r) => t + (r[k] || 0), 0);
+  const total = {
+    outage_count: sum('outage_count'),
+    outage_minutes: sum('outage_minutes'),
+    over_limit: sum('over_limit'),
+    human_error: sum('human_error'),
+    repeat_failure: sum('repeat_failure'),
+    g1: sum('g1'),
+    g2: sum('g2'),
+    g3: sum('g3'),
+    g4: sum('g4'),
+    planned_minutes: sum('planned_minutes'),
+    incomplete: sum('incomplete'),
+    avgOutage: avg(sum('outage_minutes'), sum('outage_count')),
+    ontimeRate: rate(sum('ontime_met'), sum('ontime_total')),
+  };
+  return { monthMinutes, rows, total };
 }
 
 @Injectable()
@@ -274,15 +530,18 @@ export class Reports {
     this.check(req, month, customerId);
     return this.db.tx(async (c) => {
       const customers = (await c.query('SELECT id,name FROM app.customers ORDER BY code')).rows;
-      return { month, customers, ...(await this.summary(c, month, customerId)) };
+      const sla = summarizeSla((await c.query(SLA_SQL, [month, customerId])).rows, month);
+      return { month, customers, ...(await this.summary(c, month, customerId)), sla };
     });
   }
   /** 엑셀 내려받기: 데이터 조회와 감사 기록(REPORT_EXPORT)을 한 트랜잭션에서 하고, 파일 모양은 buildWorkbook에 맡긴다. */
   async workbook(req: AppRequest, month: string, customerId: string) {
     this.check(req, month, customerId);
-    const { summary, details, workspace } = await this.db.tx(async (c) => ({
+    const { summary, details, workspace, sla, records } = await this.db.tx(async (c) => ({
       summary: await this.summary(c, month, customerId),
       details: (await c.query(DETAIL_SQL, [month, customerId])).rows,
+      sla: summarizeSla((await c.query(SLA_SQL, [month, customerId])).rows, month),
+      records: (await c.query(RECORDS_SQL, [month, customerId])).rows,
       workspace: (await c.query('SELECT name FROM app.workspaces')).rows[0]?.name || '',
       audit: await this.audit.write(
         {
@@ -295,7 +554,7 @@ export class Reports {
         c,
       ),
     }));
-    return buildWorkbook({ workspace, month, summary, details });
+    return buildWorkbook({ workspace, month, summary, details, sla, records });
   }
 }
 

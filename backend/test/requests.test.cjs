@@ -397,7 +397,8 @@ test('monthly report summarizes the current month and exports Excel', async () =
   await wb.xlsx.load(file.body);
   assert.deepEqual(
     wb.worksheets.map((w) => w.name),
-    ['요약', '요청 목록'],
+    // 공공 SLA 시트 3개는 incident.test.cjs에서 값까지 확인한다(견본은 아래 테스트처럼 2개).
+    ['요약', '요청 목록', 'SLA 지표', '장애 조치 내역', '서비스 중단 작업'],
   );
   const list = wb.getWorksheet('요청 목록');
   assert.equal(list.rowCount, 1 + 3);

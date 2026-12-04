@@ -6,6 +6,7 @@
  */
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { Attachments } from './Attachments';
+import { IncidentRecord } from './IncidentRecord';
 import { ImageText, PastePreview, usePastedImages } from './PastedImages';
 import { api } from './api';
 import { DataGrid } from './DataGrid';
@@ -37,7 +38,9 @@ export const SrDeskScreen = forwardRef<
     [form, setForm] = useState(emptyForm),
     [busy, setBusy] = useState(false),
     // 첫 목록을 받았는지. 받기 전에는 '요청이 없습니다' 대신 '불러오는 중…'을 보인다(QA R1·DLV3-004).
-    [loaded, setLoaded] = useState(false);
+    [loaded, setLoaded] = useState(false),
+    // 장애·중단 기록 칸에 저장하지 않은 입력이 있는지(IncidentRecord가 알려 준다). 다른 요청으로 넘어갈 때 확인에 쓴다.
+    [recordDirty, setRecordDirty] = useState(false);
   // 답변/메모 칸의 캡처 붙여넣기(PastedImages.tsx).
   const memoImgs = usePastedImages(form.comment, (v) => setForm((f) => ({ ...f, comment: v })));
   const call = (path: string, body?: unknown) =>
@@ -49,7 +52,10 @@ export const SrDeskScreen = forwardRef<
   // 우선순위를 바꾸었거나 답변을 적었으면 미저장 상태로 표시한다(진행 동작은 버튼을 누르는 즉시 저장된다).
   const original = detail ? { priority: detail.item.priority } : null;
   const dirty = Boolean(original && (form.priority !== original.priority || form.comment.trim()));
-  useEffect(() => onState({ busy, dirty }), [busy, dirty, onState]);
+  useEffect(
+    () => onState({ busy, dirty: dirty || recordDirty }),
+    [busy, dirty, recordDirty, onState],
+  );
   // 담당자 ID → 이름. 이력의 "담당자 변경"을 이름으로 보여줄 때 쓴다.
   const names = useMemo(
     () => Object.fromEntries(assignees.map((a) => [String(a.id), a.display_name])),
@@ -91,7 +97,11 @@ export const SrDeskScreen = forwardRef<
     }
   }
   async function pick(id: string) {
-    if (dirty && !(await confirmAction('입력 중인 내용을 버리고 다른 요청을 열까요?'))) return;
+    if (
+      (dirty || recordDirty) &&
+      !(await confirmAction('입력 중인 내용을 버리고 다른 요청을 열까요?'))
+    )
+      return;
     setSelected(id);
     try {
       fill(await call('/' + id));
@@ -210,6 +220,25 @@ export const SrDeskScreen = forwardRef<
       await load(selected);
       notify(r.message, 'success');
     });
+  }
+  /**
+   * 장애·중단 기록 저장(IncidentRecord의 [기록 저장]). 성공하면 상세를 다시 읽어 서버 값으로 채우고 true를 돌려준다.
+   * 실패하면 오류를 알리고 false를 돌려준다(입력은 IncidentRecord에 그대로 남는다).
+   */
+  async function saveRecord(body: Record<string, unknown>) {
+    if (!detail) return false;
+    setBusy(true);
+    try {
+      const r = await call('/' + selected + '/record', { version: detail.item.version, ...body });
+      await load(selected);
+      notify(r.message, 'success');
+      return true;
+    } catch (e) {
+      notify((e as Error).message, 'error');
+      return false;
+    } finally {
+      setBusy(false);
+    }
   }
   // 관리자: 처리 중 요청의 담당자만 바꾼다(상태는 그대로).
   async function reassign() {
@@ -551,6 +580,18 @@ export const SrDeskScreen = forwardRef<
                   저장
                 </button>
               </div>
+            )}
+            {/* 장애·서비스 중단 기록(업체 내부). 문의에는 두지 않는다. 담당 규칙은 진행 동작과 같고(locked),
+                복구 뒤에 정리하는 경우가 많아 완료된 요청에도 기록할 수 있다(취소된 요청만 잠금). */}
+            {detail.item.category !== 'QUESTION' && (
+              <IncidentRecord
+                category={detail.item.category}
+                record={detail.record}
+                editable={canSave && !locked && detail.item.status !== 'CANCELLED'}
+                busy={busy}
+                onSave={saveRecord}
+                onDirty={setRecordDirty}
+              />
             )}
             <Attachments
               base={'requests/desk/' + detail.item.id}

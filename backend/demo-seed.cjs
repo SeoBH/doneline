@@ -639,6 +639,30 @@ const HOUR = 3600 * 1000;
        read_at = CASE WHEN r.updated_at < now() - interval '3 days' THEN r.updated_at END
      FROM app.service_requests r WHERE r.id=n.request_id`,
   );
+  // 장애 기록(027): 처리 완료된 장애 요청에 장애등급·서비스 중단·발생/복구 시각·원인·조치를 채워
+  // 월간 리포트의 '공공 SLA 지표'가 '기록 미완료' 경고 없이 채워지게 한다. 제목별로 등급·원인·조치를 정하고,
+  // 장애조치시간(복구 완료 시각을 넘지 않게 30~229분)과 중단·인적·반복 여부는 요청 id로 정해 실행할 때마다 같은 모양이 나온다.
+  // 화면 저장(POST requests/desk/:id/record)이 아닌 직접 갱신이라 RECORD 이력은 남기지 않는다.
+  await c.query(
+    `UPDATE app.service_requests r SET
+       incident_grade = t.grade,
+       outage = (r.id % 3 <> 0),
+       impact_started_at = r.created_at - interval '10 minutes',
+       impact_ended_at = LEAST(r.created_at + make_interval(mins => 20 + (r.id * 37 % 200)::int), r.resolved_at, now() - interval '1 minute'),
+       human_error = (r.id % 7 = 0),
+       repeat_failure = (r.id % 11 = 0),
+       incident_cause = t.cause,
+       incident_action = t.action
+     FROM (VALUES
+       ('그룹웨어 로그인이 안 됩니다', 2, '세션 서버 메모리 부족으로 세션 저장 실패', '세션 서버 재시작 후 메모리 한도 상향'),
+       ('전자결재 첨부파일이 열리지 않습니다', 3, '파일 서버 폴더 권한 변경 누락', '파일 서버 권한 설정 복구'),
+       ('사내 VPN 접속 불가', 2, 'VPN 장비 인증서 만료', 'VPN 장비 인증서 갱신'),
+       ('프린터 출력이 대기열에서 멈춥니다', 4, '프린터 스풀러 오류', '스풀러 정리와 드라이버 재설치'),
+       ('ERP 재고 화면 조회가 느립니다', 3, '재고 조회 쿼리의 인덱스 누락', '인덱스 추가로 조회 3초 이내로 단축'),
+       ('홈페이지 문의 게시판 오류', 2, '게시판 첨부 용량 설정 오류', '첨부 용량 설정 수정')
+     ) AS t(title, grade, cause, action)
+     WHERE r.category = 'INCIDENT' AND r.title = t.title AND r.resolved_at IS NOT NULL`,
+  );
   await nestMenus(c);
   await c.query('COMMIT');
   await c.end();

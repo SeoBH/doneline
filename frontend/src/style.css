@@ -959,6 +959,40 @@ input:focus-visible {
   display: flex;
   align-items: center;
 }
+/* 요청 작업함의 장애·서비스 중단 기록 칸(IncidentRecord.tsx). 답변 폼과 구분되게 위에 선을 긋는다. */
+.incident-record {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border);
+}
+.incident-record h3 {
+  margin: 0 0 4px;
+  font-size: 15px;
+}
+/* 작업함 상세 칸은 폭이 300px 안팎으로 좁아 두 칸 배치면 시각 입력이 옆으로 넘친다. 한 칸씩 세로로 쌓는다.
+   min-width:0은 칸이 내용(날짜 입력의 기본 폭)보다 좁아질 수 있게 하는 설정이다. */
+.incident-record .field-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+.incident-record input,
+.incident-record select {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.incident-record input[type='datetime-local'] {
+  width: 100%;
+  padding: 8px;
+  margin: 4px 0 0;
+  border: 1px solid var(--color-border-input);
+  border-radius: 5px;
+  font: inherit;
+}
+/* 월간 리포트의 두 번째 표(공공 SLA 지표) 제목 */
+.report-screen h3 {
+  margin: 24px 0 4px;
+  font-size: 15px;
+}
 /* 강조 버튼: 화면에서 가장 중요한 동작 하나에만 쓴다 */
 button.primary {
   background: var(--color-primary);

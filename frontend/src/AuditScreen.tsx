@@ -43,6 +43,7 @@ const ACTION: Record<string, string> = {
   SR_UPDATE: '요청 처리',
   SR_COMMENT: '요청 댓글',
   SR_ATTACH: '파일 첨부',
+  SR_RECORD: '장애·중단 기록 저장',
   SR_CONFIRM: '고객 완료 확인',
   SR_REOPEN: '고객 재처리 요청',
   SR_AUTO_CLOSE: '확인 기간 경과 자동 완료',

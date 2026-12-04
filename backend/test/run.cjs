@@ -15,6 +15,7 @@ const result = spawnSync(
     path.join(__dirname, 'recovery.test.cjs'),
     path.join(__dirname, 'workspace.test.cjs'),
     path.join(__dirname, 'requests.test.cjs'),
+    path.join(__dirname, 'incident.test.cjs'),
     path.join(__dirname, 'mail.test.cjs'),
     path.join(__dirname, 'proxy.test.cjs'),
   ],

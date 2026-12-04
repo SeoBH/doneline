@@ -36,6 +36,7 @@ import {
   IsString,
   Length,
   Matches,
+  Max,
   Min,
 } from 'class-validator';
 import { PoolClient } from 'pg';
@@ -80,6 +81,35 @@ function toParticle(word: string) {
   return final === 0 || final === 8 ? '로' : '으로';
 }
 
+/** 한국 시간 '2026. 12. 4. 10:30' 형식(이력 문구용). 서버 PC 시간대와 무관하게 한국 시간으로 쓴다. */
+function kstText(d: Date | null) {
+  if (!d) return '없음';
+  const k = new Date(d.getTime() + 9 * 3600 * 1000);
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${k.getUTCFullYear()}. ${k.getUTCMonth() + 1}. ${k.getUTCDate()}. ${two(k.getUTCHours())}:${two(k.getUTCMinutes())}`;
+}
+/**
+ * 장애·중단 기록에서 바뀐 항목을 사람이 읽는 문구 목록으로 만든다(내부 이력용). 바뀐 것이 없으면 빈 배열.
+ * old: DB 행(열 이름 그대로), next: 저장할 값.
+ */
+function recordChanges(old: any, next: Record<string, any>) {
+  const out: string[] = [];
+  const yes = (v: boolean) => (v ? '예' : '아니요');
+  const time = (v: any) => (v ? new Date(v).getTime() : null);
+  if ((old.incident_grade ?? null) !== next.incident_grade)
+    out.push(`장애등급 ${next.incident_grade ? next.incident_grade + '등급' : '없음'}`);
+  if (old.outage !== next.outage) out.push(`서비스 중단 ${yes(next.outage)}`);
+  if (time(old.impact_started_at) !== time(next.impact_started_at))
+    out.push(`시작(발생) ${kstText(next.impact_started_at)}`);
+  if (time(old.impact_ended_at) !== time(next.impact_ended_at))
+    out.push(`종료(복구) ${kstText(next.impact_ended_at)}`);
+  if (old.human_error !== next.human_error) out.push(`인적장애 ${yes(next.human_error)}`);
+  if (old.repeat_failure !== next.repeat_failure) out.push(`반복장애 ${yes(next.repeat_failure)}`);
+  if ((old.incident_cause ?? null) !== next.incident_cause) out.push('장애 원인');
+  if ((old.incident_action ?? null) !== next.incident_action) out.push('조치 내용');
+  return out;
+}
+
 class CreateDto {
   @IsString() @Length(1, 200) title!: string;
   @IsString() @Length(1, 10000) body!: string;
@@ -108,6 +138,23 @@ class DeskUpdateDto {
   @IsOptional() @IsIn(PRIORITIES) priority?: string;
   @IsOptional() @IsString() @Length(1, 10000) comment?: string;
   @IsOptional() @IsBoolean() internal?: boolean;
+}
+/**
+ * 장애·서비스 중단 기록 저장(027 마이그레이션). 화면은 기록 칸 전체를 한 번에 보낸다(보낸 값으로 덮어쓰기).
+ * @IsOptional: 값이 없거나 null이면 검사를 건너뛴다. 이 DTO에서 null은 '기록 지움'을 뜻한다.
+ * 시각은 ISO 형식 문자열(예: 2026-12-04T01:30:00.000Z)로 받는다. 화면이 한국 시간 입력을 이 형식으로 바꿔 보낸다.
+ */
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/;
+class RecordDto {
+  @IsInt() @Min(1) version!: number;
+  @IsOptional() @IsInt() @Min(1) @Max(4) incidentGrade?: number | null;
+  @IsBoolean() outage!: boolean;
+  @IsOptional() @IsString() @Matches(ISO_TIME) startedAt?: string | null;
+  @IsOptional() @IsString() @Matches(ISO_TIME) endedAt?: string | null;
+  @IsBoolean() humanError!: boolean;
+  @IsBoolean() repeatFailure!: boolean;
+  @IsOptional() @IsString() @Length(1, 1000) cause?: string | null;
+  @IsOptional() @IsString() @Length(1, 1000) action?: string | null;
 }
 class ReadDto {
   @IsArray() @Matches(ID, { each: true }) ids!: string[];
@@ -547,7 +594,101 @@ export class Requests implements OnModuleDestroy {
   }
   async deskDetail(req: AppRequest, id: string) {
     this.staffActor(req);
-    return this.db.tx((c) => this.detail(c, id, 'true', [], true));
+    return this.db.tx(async (c) => {
+      const d = await this.detail(c, id, 'true', [], true);
+      // 장애·서비스 중단 기록은 업체 내부 기록이라 고객 화면이 함께 쓰는 LIST_SQL에 넣지 않고 여기서만 읽는다.
+      const record = (
+        await c.query(
+          `SELECT incident_grade,outage,impact_started_at,impact_ended_at,human_error,repeat_failure,incident_cause,incident_action
+           FROM app.service_requests WHERE id=$1`,
+          [id],
+        )
+      ).rows[0];
+      return { ...d, record };
+    });
+  }
+
+  /**
+   * 장애·서비스 중단 기록 저장. 월간 리포트의 SLA 지표(가용률·장애 건수·평균 장애시간 등)와 장애 조치 내역이 이 값을 쓴다.
+   * - 장애(INCIDENT): 장애등급, 서비스 중단 여부, 발생·복구 시각, 인적·반복장애, 원인·조치 내용.
+   * - 작업 요청(REQUEST): 계획된 서비스 중단 작업의 중단 여부와 시작·종료 시각만. 문의(QUESTION)는 기록하지 않는다.
+   * 권한: deskUpdate와 같다(담당자 본인, 업체 관리자, 또는 담당자가 없을 때의 업체 직원). 장애 기록은 복구 뒤에
+   *       정리하는 경우가 많아 완료된 요청에도 저장할 수 있게 하고, 취소된 요청만 막는다.
+   * 부수 효과: 바뀐 항목 요약을 내부 이력(RECORD)으로 남기고 감사 기록(SR_RECORD)을 쓴다. 고객에게는 알리지 않는다.
+   */
+  async deskRecord(req: AppRequest, id: string, body: RecordDto) {
+    const a = this.staffActor(req);
+    return this.db.tx(async (c) => {
+      const r = (await c.query('SELECT * FROM app.service_requests WHERE id=$1 FOR UPDATE', [id]))
+        .rows[0];
+      if (!r) throw new NotFoundException('요청을 찾을 수 없습니다.');
+      if (r.version !== body.version)
+        throw new ConflictException('다른 사용자가 먼저 변경했습니다. 다시 조회해 주세요.');
+      if (r.status === 'CANCELLED')
+        throw new BadRequestException('취소된 요청에는 장애·중단 기록을 남길 수 없습니다.');
+      if (r.category === 'QUESTION')
+        throw new BadRequestException('문의에는 장애·중단 기록을 남기지 않습니다.');
+      const owner = r.assignee_id ? String(r.assignee_id) : null;
+      if (owner && owner !== String(a.id) && !(await this.isManager(c, a.resp_id)))
+        throw new ForbiddenException(
+          '담당자 또는 업체 관리자만 장애·중단 기록을 바꿀 수 있습니다.',
+        );
+      const incident = r.category === 'INCIDENT';
+      const grade = body.incidentGrade ?? null;
+      const cause = body.cause?.trim() || null;
+      const fix = body.action?.trim() || null;
+      // 작업 요청에는 장애 전용 항목을 받지 않는다(DB 제약과 같은 규칙을 먼저 알기 쉬운 문구로 알린다).
+      if (!incident && (grade !== null || body.humanError || body.repeatFailure || cause || fix))
+        throw new BadRequestException(
+          '작업 요청에는 서비스 중단 여부와 중단 시각만 기록합니다. 장애등급·원인 등은 장애 요청에 기록해 주세요.',
+        );
+      const started = body.startedAt ? new Date(body.startedAt) : null;
+      const ended = body.endedAt ? new Date(body.endedAt) : null;
+      if ((started && isNaN(started.getTime())) || (ended && isNaN(ended.getTime())))
+        throw new BadRequestException('시각을 확인해 주세요.');
+      if (ended && !started) throw new BadRequestException('시작(발생) 시각을 먼저 넣어 주세요.');
+      if (started && ended && ended <= started)
+        throw new BadRequestException('종료(복구) 시각은 시작(발생) 시각보다 뒤여야 합니다.');
+      // 미래 시각은 받지 않는다(입력 실수 방지). PC 시계 차이를 감안해 5분까지는 허용한다.
+      const limit = Date.now() + 5 * 60 * 1000;
+      if ((started && started.getTime() > limit) || (ended && ended.getTime() > limit))
+        throw new BadRequestException('아직 오지 않은 시각은 넣을 수 없습니다.');
+      if (started && ended && ended.getTime() - started.getTime() > 366 * 24 * 3600 * 1000)
+        throw new BadRequestException(
+          '시작과 종료가 1년 넘게 떨어져 있습니다. 시각을 확인해 주세요.',
+        );
+      // 작업 요청은 '서비스 중단 작업'일 때만 시각이 의미가 있다(가용률 분모에서 빼는 시간).
+      if (!incident && body.outage && !(started && ended))
+        throw new BadRequestException('서비스 중단 작업은 중단 시작·종료 시각을 함께 넣어 주세요.');
+      if (!incident && !body.outage && started)
+        throw new BadRequestException(
+          '서비스 중단이 없는 작업 요청에는 중단 시각을 넣지 않습니다.',
+        );
+      const next = {
+        incident_grade: grade,
+        outage: body.outage,
+        impact_started_at: started,
+        impact_ended_at: ended,
+        human_error: incident && body.humanError,
+        repeat_failure: incident && body.repeatFailure,
+        incident_cause: incident ? cause : null,
+        incident_action: incident ? fix : null,
+      };
+      const changed = recordChanges(r, next);
+      if (!changed.length) throw new BadRequestException('변경된 내용이 없습니다.');
+      await c.query(
+        `UPDATE app.service_requests SET incident_grade=$2,outage=$3,impact_started_at=$4,impact_ended_at=$5,
+         human_error=$6,repeat_failure=$7,incident_cause=$8,incident_action=$9,updated_at=now() WHERE id=$1`,
+        [id, ...Object.values(next)],
+      );
+      await this.event(c, id, a.id, 'RECORD', {
+        body:
+          (incident ? '장애 기록 변경: ' : '서비스 중단 작업 기록 변경: ') + changed.join(' · '),
+        internal: true,
+      });
+      await this.auditWrite(c, req, 'SR_RECORD');
+      return { message: '장애·중단 기록을 저장했습니다.' };
+    });
   }
   /**
    * 담당자 처리 저장. 진행 동작(action)과 우선순위·답변을 받아 바뀐 항목마다 이력을 남기고 관련자에게 알린다.
@@ -1061,6 +1202,13 @@ export class RequestsController {
     @Body() body: DeskUpdateDto,
   ) {
     return this.requests.deskUpdate(req, this.id(id), body);
+  }
+  @Post('requests/desk/:id/record') @Permission('SR_DESK', 'SAVE') deskRecord(
+    @Req() req: AppRequest,
+    @Param('id') id: string,
+    @Body() body: RecordDto,
+  ) {
+    return this.requests.deskRecord(req, this.id(id), body);
   }
   // 알림은 화면 권한과 무관하게 로그인한 본인 것만 다룬다.
   @Get('notifications') notifications(@Req() req: AppRequest) {
