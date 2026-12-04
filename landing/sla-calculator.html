@@ -136,7 +136,14 @@
                 <option value="both">인프라·응용SW 통합 사업</option>
               </select>
             </label>
-            <label>유지관리비(원, 위약금 산정 기준 금액) <input id="fee" type="number" min="0" step="1000000" value="300000000" /></label>
+            <label
+              >위약금 산정 기준 금액(원)
+              <input id="fee" type="number" min="1" step="1000000" value="300000000"
+            /></label>
+            <label
+              >계약금액(원, 30% 한도 계산용)
+              <input id="contractAmt" type="number" min="1" step="1000000" value="300000000"
+            /></label>
             <label>전체 계약일수 <input id="contractDays" type="number" min="1" value="365" /></label>
             <label>평가 월의 일수 <input id="monthDays" type="number" min="28" max="31" value="31" /></label>
             <label>정보시스템 수 <input id="sysCount" type="number" min="1" value="1" /></label>
@@ -150,6 +157,10 @@
           <p class="note">
             선택지표(장애 절차 준수율, 변경 절차 준수율 등)는 기관과 협의해 정하므로 여기서는 환산점수 합계만 받습니다. 모두
             목표를 달성했다면 100 − 가용률 가중치(기본 70)입니다.
+          </p>
+          <p class="note">
+            위약금 산정 기준 금액은 정보시스템 단위로 부과하면 그 시스템의 유지관리비(운영 사업은 운영비, 운영·유지관리
+            사업은 둘의 합)이고, 사업 단위로 부과하면 사업 계약금액입니다. 장기계속계약은 해당 연차의 금액과 일수를 넣습니다.
           </p>
         </section>
 
@@ -169,8 +180,17 @@
           <p><button class="btn ghost" type="button" id="addRow">장애 추가</button></p>
           <p class="note">
             서비스 중단이 없는 장애와 다른 사업 소관 장애는 넣지 않습니다. 복구 완료일이 속한 달에 넣습니다. 장애등급은 시스템
-            등급과 보정(장애 정도·발생 시간·지역, 최대 2개 등급 하향) 기준에 따라 고릅니다. 반복장애(30일 안 같은 원인
-            누적)는 이 계산에 넣지 않았습니다.
+            등급과 보정(장애 정도·발생 시간·지역, 최대 2개 등급 하향) 기준에 따라 고릅니다. 같은 원인으로 여러 정보시스템에
+            장애가 났다면 장애조치시간을 합쳐 한 줄로 넣습니다.
+          </p>
+          <p class="note">
+            위약금 부과 제외 대상은 넣지 않습니다: 천재지변 등 불가항력, 수요기관·외부 기관이 관리하는 기반시설(전기·항온항습·통신망
+            등) 장애, 다른 사업·외부 기관 시스템 때문인 장애, 수요기관 과실, 사업자 귀책이 아닌 사이버공격·자원 초과 사용자 급증,
+            적극행정 인정, 위원회에서 제외로 확정된 경우. 수요기관의 요청·의사결정 지연으로 조치가 멈춘 시간은 장애조치시간에서 뺍니다.
+          </p>
+          <p class="note">
+            이 계산기가 다루지 않는 것: 반복장애(30일 안 같은 원인 누적), 처리 도중 장애등급이 바뀐 장애의 비율 조정, 등급이
+            다른 시스템이 섞인 사업. 이런 경우는 협약서 기준으로 따로 계산해야 합니다.
           </p>
         </section>
 
@@ -206,15 +226,16 @@
           <ul class="note">
             <li>가용률(%) = (월 가동시간 − 서비스 중단 작업시간 − 장애조치시간) ÷ (월 가동시간 − 서비스 중단 작업시간) × 100. 월 가동시간 = 일수 × 1,440분 × 정보시스템 수.</li>
             <li>가용률 평가: 목표 이상 A(100점), 최소허용수준 이상 B(80점). 그 밑은 장애조치시간 합계로 C(최대 허용시간 이내, 60점)·D(1·2등급 480분, 3·4등급 720분 이내, 40점)·E(1,440분 이내, 20점)·F(0점).</li>
-            <li>장애조치 최대 허용시간: 1등급 120분, 2등급 180분, 3등급 300분, 4등급 480분. 장애등급별 가중치 비율 2.5·1.7·1·0.6으로 가용률 가중치를 나눕니다. 시스템 등급별 장애등급은 A1·A2 → 1·2·3등급, A3 → 2·3·4등급, A4 → 3·4등급입니다.</li>
-            <li>월간 평가등급: 95점 이상 탁월, 90 이상 우수, 85 이상 보통, 80 이상 미흡, 80 미만 불량.</li>
-            <li>월간평가 위약금 = 유지관리비 × (평가 월 일수 ÷ 계약일수) × 부과율(미흡 10%, 불량 20%). 바로 내지 않고 누적했다가 연간 종합평가 등급에 따라 탁월 전액 면제, 우수 75% 면제, 보통 50% 면제, 미흡·불량 100% 부과합니다.</li>
-            <li>장시간장애 위약금 = 유지관리비 × (1 ÷ 계약일수) × (1 ÷ 1,440) × 지체시간(분) × 장애등급 가중치. 지체시간 = 장애조치시간 − 최대 허용시간. 1·2등급 필수, 3·4등급 권고입니다.</li>
-            <li>인적장애 위약금 = 유지관리비 × (1 ÷ 계약일수) × (1 ÷ 1,440) × 장애조치시간(분) × 장애등급 가중치. 협약에 넣은 경우에만 부과합니다.</li>
-            <li>계약기간 전체 위약금 합계 한도는 계약금액의 30%입니다.</li>
+            <li>장애조치 최대 허용시간: 1등급 120분, 2등급 180분, 3등급 300분, 4등급 480분. 장애등급별 가중치 비율 2.5·1.7·1·0.6으로 가용률 가중치를 나눕니다(가이드의 A1 예시 14%·10%·6%는 14.42%·9.81%·5.77%를 반올림한 값). 시스템 등급별 장애등급은 A1·A2 → 1·2·3등급, A3 → 2·3·4등급, A4 → 3·4등급(2개 하향도 4등급)입니다.</li>
+            <li>월간 평가등급: 합산점수를 소수 둘째 자리로 반올림해 95점 이상 탁월, 90 이상 우수, 85 이상 보통, 80 이상 미흡, 80 미만 불량.</li>
+            <li>월간평가 위약금 = 기준 금액 × (평가 월 일수 ÷ 계약일수) × 부과율(미흡 10%, 불량 20%). 바로 내지 않고 누적했다가, 매년 12월(또는 계약 만료 월)에 월간 합산점수의 평균으로 매긴 종합평가 등급에 따라 탁월 전액 면제, 우수 75% 면제, 보통 50% 면제, 미흡·불량 100% 부과합니다.</li>
+            <li>장시간장애 위약금 = 기준 금액 × (1 ÷ 계약일수) × (1 ÷ 1,440) × 지체시간(분) × 장애등급 가중치. 지체시간 = 장애조치시간 − 최대 허용시간. 1·2등급 필수, 3·4등급 권고입니다.</li>
+            <li>인적장애 위약금 = 기준 금액 × (1 ÷ 계약일수) × (1 ÷ 1,440) × 장애조치시간(분) × 장애등급 가중치. 협약에 넣은 경우에만 부과합니다.</li>
+            <li>한 장애에 장시간장애와 인적장애가 함께 걸리면 큰 금액 + 작은 금액 × 0.3으로 계산합니다(가이드: 1순위 + 2순위 × 0.3 + 3순위 × 0.1).</li>
+            <li>계약기간 전체 위약금(종합서비스수준 미달·장시간·반복·인적장애 합계) 한도는 계약금액의 30%입니다.</li>
           </ul>
           <p class="note">
-            출처: 행정안전부 정보화 표준·지침 자료실, 「행정·공공기관 정보시스템 서비스수준협약 가이드(2026.6.30.)」 제9조~제17조,
+            출처: 행정안전부 정보화 표준·지침 자료실, 「행정·공공기관 정보시스템 서비스수준협약 가이드(2026.6.30.)」 제6조~제17조,
             붙임2·붙임3·붙임4. 이 계산은 참고용이며 협약서와 발주기관 판단이 우선합니다.
           </p>
         </section>
@@ -297,25 +318,70 @@
         return '불량';
       }
 
+      // 입력 검사. 잘못된 값으로 계산하면 그럴듯한 틀린 금액이 나오므로(예: 음수 장애시간 → 가용률 100% 초과),
+      // 하나라도 틀리면 계산하지 않고 고칠 항목을 보여 준다. 빈칸도 0으로 바꾸지 않고 오류로 본다.
+      function intIn(id, min, max) {
+        const raw = $(id).value.trim();
+        const v = Number(raw);
+        return raw !== '' && Number.isInteger(v) && v >= min && v <= max;
+      }
+      function validate(rows) {
+        const errs = [];
+        if (!intIn('fee', 1, 1e13)) errs.push('위약금 산정 기준 금액은 1원 이상의 정수로 넣어 주세요.');
+        if (!intIn('contractAmt', 1, 1e13)) errs.push('계약금액은 1원 이상의 정수로 넣어 주세요.');
+        if (!intIn('contractDays', 1, 3660)) errs.push('전체 계약일수는 1~3,660일 사이 정수로 넣어 주세요.');
+        if (!intIn('monthDays', 28, 31)) errs.push('평가 월의 일수는 28~31 사이로 넣어 주세요.');
+        if (!intIn('sysCount', 1, 1000)) errs.push('정보시스템 수는 1 이상의 정수로 넣어 주세요.');
+        const monthMin = num('monthDays') * 1440 * num('sysCount');
+        if (!intIn('plannedStop', 0, 1e9) || num('plannedStop') >= monthMin)
+          errs.push('서비스 중단 작업시간은 0 이상이고 한 달 가동시간보다 작아야 합니다.');
+        // 선택지표 상한(100 − 가용률 가중치)은 가중치가 올바를 때만 따진다. 가중치가 틀리면 그 안내만 보여 준다.
+        if (!intIn('availWeight', 30, 100)) errs.push('가용률 가중치는 가이드 기준 30~100(%) 사이 정수로 넣어 주세요.');
+        else {
+          const otherMax = 100 - num('availWeight');
+          if ($('otherScore').value.trim() === '' || num('otherScore') < 0 || num('otherScore') > otherMax)
+            errs.push('선택지표 환산점수 합계는 0 이상, ' + otherMax + ' 이하로 넣어 주세요.');
+        }
+        rows.forEach((r, i) => {
+          if (!r.ok) errs.push('장애 ' + (i + 1) + '의 장애조치시간은 0 이상의 정수(분)로 넣어 주세요.');
+        });
+        return errs;
+      }
+
       function calc() {
         const biz = $('bizType').value;
+        const rows = [...$('incidents').querySelectorAll('tr')].map((tr) => {
+          const raw = tr.querySelector('.m').value.trim();
+          const m = Number(raw);
+          return {
+            g: Number(tr.querySelector('.g').value),
+            m,
+            ok: raw !== '' && Number.isInteger(m) && m >= 0,
+            h: tr.querySelector('.h').checked,
+          };
+        });
+        const errs = validate(rows);
+        if (errs.length) {
+          // 결과 표를 비우고 오류만 보여 준다(이전 계산 결과가 남아 있으면 그 값을 믿을 수 있다).
+          $('availRows').innerHTML = '';
+          $('penaltyRows').innerHTML = '';
+          $('capNote').textContent = '';
+          $('monthResult').innerHTML = '<span class="warn">입력값을 확인해 주세요.</span><br />' + errs.map((e) => '· ' + e).join('<br />');
+          return;
+        }
         const fee = num('fee');
-        const days = Math.max(1, num('contractDays'));
-        const base = num('monthDays') * 1440 * Math.max(1, num('sysCount')) - num('plannedStop');
+        const days = num('contractDays');
+        const base = num('monthDays') * 1440 * num('sysCount') - num('plannedStop');
         const grades = GRADES[$('sysGrade').value];
         const ratioSum = grades.reduce((s, g) => s + RATIO[g], 0);
-        const rows = [...$('incidents').querySelectorAll('tr')].map((tr) => ({
-          g: Number(tr.querySelector('.g').value),
-          m: Number(tr.querySelector('.m').value) || 0,
-          h: tr.querySelector('.h').checked,
-        }));
 
         // ① 장애등급별 가용률과 환산점수
         let availTotal = 0;
         $('availRows').innerHTML = grades
           .map((g) => {
             const minutes = rows.filter((r) => r.g === g).reduce((s, r) => s + r.m, 0);
-            const avail = base > 0 ? ((base - minutes) / base) * 100 : 0;
+            // 장애시간이 한 달보다 길면 식이 음수가 되므로 0%에서 멈춘다(점수는 어차피 F).
+            const avail = Math.max(0, ((base - minutes) / base) * 100);
             const [letter, score] = availScore(g, avail, minutes, biz);
             const weight = (num('availWeight') * RATIO[g]) / ratioSum;
             const conv = (score * weight) / 100;
@@ -329,40 +395,47 @@
           .join('');
 
         // ② 월간 합산점수와 평가등급, 월간평가 위약금(미흡 10%, 불량 20%)
-        const otherMax = 100 - num('availWeight');
-        const other = Math.min(num('otherScore'), otherMax);
-        const total = availTotal + other;
+        // 소수 계산 오차(예: 84.99999999999999)로 등급이 한 단계 낮아지지 않도록, 화면에 보이는 소수 둘째 자리 값으로 판정한다.
+        const total = Math.round((availTotal + num('otherScore')) * 100) / 100;
         const grade = monthGrade(total);
         const rate = grade === '불량' ? 0.2 : grade === '미흡' ? 0.1 : 0;
         const monthly = fee * (num('monthDays') / days) * rate;
         $('monthResult').textContent =
           '월간 합산점수 ' + total.toFixed(2) + '점 · 평가등급 ' + grade + (rate ? ' (위약금 누적 대상)' : '');
 
-        // ③ 장애 건별 위약금. 분당 단가 = 유지관리비 ÷ 계약일수 ÷ 1,440.
+        // ③ 장애 건별 위약금. 분당 단가 = 기준 금액 ÷ 계약일수 ÷ 1,440.
+        // 한 장애에 장시간·인적장애가 함께 걸리면 붙임4 규칙대로 큰 금액 + 작은 금액 × 0.3만 부과한다(단순 합산하면 과다 계산).
         const perMin = fee / days / 1440;
-        let longSum = 0;
-        let humanSum = 0;
+        let caseSum = 0;
         const lines = [];
         rows.forEach((r, i) => {
           const late = Math.max(0, r.m - MAX_MIN[r.g]);
-          if (late > 0) {
-            const v = perMin * late * RATIO[r.g];
-            longSum += v;
-            lines.push(['장애 ' + (i + 1) + ' 장시간장애 (' + r.g + '등급, 지체 ' + late + '분' + (r.g >= 3 ? ', 3·4등급은 권고' : '') + ')', v]);
-          }
-          if (r.h) {
-            const v = perMin * r.m * RATIO[r.g];
-            humanSum += v;
-            lines.push(['장애 ' + (i + 1) + ' 인적장애 (' + r.g + '등급, ' + r.m + '분)', v]);
+          const longV = late > 0 ? perMin * late * RATIO[r.g] : 0;
+          const humanV = r.h ? perMin * r.m * RATIO[r.g] : 0;
+          if (!longV && !humanV) return;
+          const no = '장애 ' + (i + 1) + ' (' + r.g + '등급, ' + r.m + '분)';
+          if (longV && humanV) {
+            const v = Math.max(longV, humanV) + Math.min(longV, humanV) * 0.3;
+            caseSum += v;
+            lines.push([no + ' 장시간 ' + won(longV) + '원 · 인적 ' + won(humanV) + '원 동시 → 큰 금액 + 작은 금액 × 0.3', v]);
+          } else if (longV) {
+            caseSum += longV;
+            lines.push([no + ' 장시간장애, 지체 ' + late + '분' + (r.g >= 3 ? ' (3·4등급은 권고)' : ''), longV]);
+          } else {
+            caseSum += humanV;
+            lines.push([no + ' 인적장애', humanV]);
           }
         });
         lines.unshift(['월간평가 위약금 (누적 후 연간 종합평가로 확정)', monthly]);
-        lines.push(['이달 합계', monthly + longSum + humanSum]);
+        const monthTotal = monthly + caseSum;
+        lines.push(['이달 합계', monthTotal]);
         $('penaltyRows').innerHTML = lines
           .map(([k, v], i) => '<tr' + (i === lines.length - 1 ? ' style="font-weight:700"' : '') + '><td>' + k + '</td><td class="num">' + won(v) + '</td></tr>')
           .join('');
+        const cap = num('contractAmt') * 0.3;
         $('capNote').textContent =
-          '계약기간 전체 위약금 한도(계약금액의 30%): ' + won(fee * 0.3) + '원. 유지관리비와 계약금액이 다르면 계약금액 기준으로 다시 보세요.';
+          '계약기간 전체 위약금 한도(계약금액의 30%, 기간 누계 기준): ' + won(cap) + '원.' +
+          (monthTotal > cap ? ' 이달 합계만으로 한도를 넘습니다. 실제 부과는 한도까지입니다.' : '');
       }
 
       // 시스템 등급이 바뀌면 장애등급 선택지를 다시 채운다.
