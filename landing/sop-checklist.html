@@ -1,0 +1,389 @@
+<!doctype html>
+<!--
+  공공 정보시스템 표준운영절차(SOP) 자가점검표(무료 자료). 공공 유지관리 사업자·기관 담당자가
+  행정안전부 「행정·공공기관 정보시스템 안정성 점검 가이드(2026. 8.)」의 점검기준
+  1.1.1 절차서 마련, 1.1.2 관리시스템 도입·운영을 17개 절차별로 체크하고 점수와 미충족 항목을 확인한다.
+  - 체크 내용은 브라우저 안에서만 계산하고 어디에도 보내거나 저장하지 않는다(서버·저장 없음).
+  - 기준(등급별 필수·권고, 인정·불인정 조건, 점수 = 충족 수 ÷ 17)은 가이드 원문을 옮긴 것이다.
+  관련: landing.css(공통 스타일), sla-calculator.html(같은 계열 무료 자료), index.html(소개 페이지).
+-->
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1.0" />
+    <title>공공 정보시스템 표준운영절차 자가점검표 · Doneline</title>
+    <meta
+      name="description"
+      content="행정안전부 정보시스템 안정성 점검 가이드(2026. 8.) 점검기준 1.1.1 절차서 마련, 1.1.2 관리시스템 도입·운영을 인프라 8개·AP 9개 절차별로 점검하고 점수와 미충족 항목을 바로 확인합니다. 무료, 입력값은 저장하지 않습니다."
+    />
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"
+    />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="landing.css" />
+    <style>
+      /* 점검표 전용 배치. 색·글꼴·버튼은 landing.css를 그대로 쓴다. */
+      /* 등급에 따라 hidden 속성으로 숨기는 칸이 display:flex 같은 규칙에 밀려 보이지 않도록 숨김을 항상 우선한다. */
+      [hidden] {
+        display: none !important;
+      }
+      .calc {
+        padding: 40px 0 64px;
+      }
+      .calc h1 {
+        font-size: 28px;
+        margin: 0 0 8px;
+      }
+      .panel {
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 20px 24px;
+        margin: 20px 0;
+        background: var(--surface);
+        /* 좁은 화면에서 표가 넘치면 패널 안에서만 옆으로 밀어 보게 한다. */
+        overflow-x: auto;
+      }
+      @media (max-width: 480px) {
+        .panel {
+          padding: 16px 14px;
+        }
+        /* 휴대폰 폭에서도 마지막 체크칸이 잘리지 않게 표 칸 여백과 글자를 조금 줄인다. */
+        th,
+        td {
+          padding: 8px 3px;
+          font-size: 12px;
+        }
+      }
+      .panel h2 {
+        font-size: 18px;
+        margin: 0 0 12px;
+      }
+      label.field {
+        display: block;
+        font-size: 14px;
+        color: var(--muted);
+        max-width: 320px;
+      }
+      select {
+        width: 100%;
+        margin-top: 4px;
+        padding: 8px 10px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        font: inherit;
+        color: var(--text);
+      }
+      .check {
+        display: flex;
+        gap: 8px;
+        align-items: flex-start;
+        margin: 10px 0;
+        font-size: 15px;
+      }
+      .check input {
+        margin-top: 4px;
+        width: 18px;
+        height: 18px;
+        flex: none;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 14px;
+      }
+      th,
+      td {
+        border-bottom: 1px solid var(--border);
+        padding: 8px 6px;
+        text-align: left;
+        vertical-align: middle;
+      }
+      td.c,
+      th.c {
+        text-align: center;
+      }
+      td.c input {
+        width: 18px;
+        height: 18px;
+      }
+      tr.sec td {
+        font-weight: 700;
+        background: rgba(0, 0, 0, 0.03);
+      }
+      .tag {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .big-result {
+        font-size: 22px;
+        font-weight: 700;
+      }
+      .warn {
+        color: #b45309;
+      }
+      .note {
+        font-size: 13px;
+        color: var(--muted);
+      }
+      /* 인쇄할 때는 머리글·안내 버튼·바닥글을 빼고 점검 내용만 남긴다. */
+      @media print {
+        .top,
+        .foot,
+        .no-print {
+          display: none !important;
+        }
+        .panel {
+          border: none;
+          padding: 0;
+          break-inside: avoid;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="top">
+      <div class="wrap top-in">
+        <a class="brand" href="index.html"><span class="logo" aria-hidden="true"></span>Doneline</a>
+      </div>
+    </header>
+
+    <main class="calc">
+      <div class="wrap narrow">
+        <h1>표준운영절차 자가점검표</h1>
+        <p class="note">
+          행정안전부 「행정·공공기관 정보시스템 안정성 점검 가이드(2026. 8.)」의 점검기준 1.1.1 절차서 마련, 1.1.2
+          관리시스템 도입·운영을 절차별로 확인합니다. 체크한 내용은 이 브라우저 안에서만 계산하고 어디에도 보내거나
+          저장하지 않습니다.
+        </p>
+
+        <section class="panel">
+          <h2>1. 정보시스템 등급</h2>
+          <label class="field"
+            >정보시스템 등급
+            <select id="sysGrade">
+              <option value="A1">A1</option>
+              <option value="A2">A2</option>
+              <option value="A3" selected>A3</option>
+              <option value="A4">A4 (권고)</option>
+            </select>
+          </label>
+          <p class="note" id="gradeNote"></p>
+        </section>
+
+        <section class="panel" id="sysPanel">
+          <h2>2. 관리시스템 인정 조건 (1.1.2)</h2>
+          <ul class="note">
+            <li>
+              관리시스템은 상용 ITSM 솔루션, 자체 개발, 입주한 데이터센터의 관리시스템, 운영사업자 도구 등 여러 형태가 될
+              수 있습니다.
+            </li>
+            <li>
+              ITSM은 절차별 관리 메뉴와 티켓 기능이 있어 실제 운영 여부를 직접 확인할 수 있으면 인정됩니다. 절차별
+              시스템이 서로 연계되지 않아도 각 시스템에서 처리 이력을 추적할 수 있으면 인정됩니다.
+            </li>
+            <li>AP 분야의 배포·테스트·연계·형상·운영상태관리는 그 관리시스템에 직접 접속해 운영 현황을 확인할 수 있어야 합니다.</li>
+            <li>
+              전자결재, 메모보고, 수기 문서 등 단순 처리 수단만으로 관리하거나, 관리시스템을 구축·운영한다는 증적자료가
+              없으면 인정되지 않습니다.
+            </li>
+          </ul>
+          <label class="check" id="dupRow"
+            ><input type="checkbox" id="isDup" />
+            <span>A1등급: 관리시스템을 다중화해 구축·운영한다(A1은 이 경우에만 1.1.2가 인정됩니다).</span></label
+          >
+        </section>
+
+        <section class="panel">
+          <h2>3. 절차별 점검</h2>
+          <p class="note" id="colNote"></p>
+          <table>
+            <thead>
+              <tr>
+                <th>항목</th>
+                <th>절차</th>
+                <th class="c">구분</th>
+                <th class="c">절차서 있음<br /><span class="tag">1.1.1</span></th>
+                <th class="c" id="sysHead">시스템 처리<br /><span class="tag">1.1.2</span></th>
+              </tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+          <p class="no-print">
+            <button type="button" class="btn" id="allOn">모두 체크</button>
+            <button type="button" class="btn" id="allOff">모두 해제</button>
+          </p>
+        </section>
+
+        <section class="panel" aria-live="polite">
+          <h2>4. 결과</h2>
+          <div id="result"></div>
+          <p class="no-print"><button type="button" class="btn primary" onclick="window.print()">인쇄·PDF 저장</button></p>
+        </section>
+
+        <section class="panel">
+          <h2>판정 기준 (가이드 원문 요약)</h2>
+          <ul class="note">
+            <li>
+              1.1.1 절차서 마련: 행정안전부 「행정·공공기관 정보시스템 표준운영절차 가이드」를 참조해 정보시스템별 또는 기관별 특성에 맞게
+              수립합니다. 절차서가 정보시스템·기관 특성을 반영해 마련돼 있고, 절차별 흐름도, 수행 절차별·조직별 역할과
+              책임, 핵심성과지표(KPI) 등이 체계적으로 정의돼 있으며 이에 따라 수행·관리되면 인정합니다. 정보시스템별 수립이
+              원칙이지만 다수 정보시스템을 운영하면 기관·부서 공통으로 수립해도 됩니다. 명칭이 달라도 내용이 같으면
+              인정하고, 요청·변경·장애·문제관리를 인프라·AP 통합 절차로 만들어 각각 적용할 수 있으면 인정합니다.
+              매뉴얼·지침서·운영가이드로만 관리하고 절차서 형태가 아니면 인정하지 않습니다.
+            </li>
+            <li>
+              1.1.2 관리시스템 도입·운영: 요청, 승인, 결과 확인 등 모든 단계를 시스템으로 처리하고 이력을 관리해야
+              합니다. 절차별 시스템이 서로 연계되지 않아도 각 시스템에서 처리 이력을 추적할 수 있으면 인정하고, 형상관리는
+              별도 형상관리시스템도 인정합니다. ITSM의 일부 절차를 통합해 관리해도 절차서대로 운영하면 인정합니다. AP
+              분야의 배포·테스트·연계·형상·운영상태관리는 관리시스템에 직접 접속해 운영 현황을 확인할 수 있으면 인정하며,
+              이때 실제 활용 여부가 아니라 관리 기능의 구축·운영 여부로 봅니다.
+            </li>
+            <li>
+              점수: A1~A3등급은 17개 항목 모두 필수이며 점수 = 충족 항목 수 ÷ 17입니다(만점 1.00점, 가이드 예시 7 ÷ 17 =
+              0.41점).
+              가이드는 "소수점 둘째 자리까지 계산"이라고만 적고 있어 여기서는 반올림해 표시합니다. A4등급은 표시된 권고
+              항목만 점검하고 점수는 계산하지 않습니다.
+            </li>
+            <li>
+              표준배포시스템의 AP 분야는 활용기관이 아니라 표준배포 주관기관의 운영관리 체계로 점검합니다(활용기관의
+              역할·책임이 따로 정해져 있으면 그 범위 우선). 주관기관과 활용기관의 정보시스템 등급이 다르면 활용기관
+              등급을 우선 적용합니다.
+            </li>
+            <li>점검결과는 각 기관이 정보자원관리시스템(IRM)에 항목별로 충족·미충족 중 하나를 골라 등록합니다.</li>
+          </ul>
+          <p class="note">
+            출처: 행정안전부 「행정·공공기관 정보시스템 안정성 점검 가이드(2026. 8.)」 1.1.1 절차서 마련, 1.1.2
+            관리시스템 도입·운영(「행정기관 및 공공기관 정보시스템 안정성 고시」(2026. 4. 13. 시행) 별표 2 기준). 이
+            점검표는 행정안전부가 제공하는 도구가 아니라 위 가이드를 바탕으로 만든 참고 자료입니다. 결과는 IRM 제출값이
+            아니며, 실제 판정은 점검자와 증적자료가 우선합니다.
+          </p>
+        </section>
+
+        <section class="panel center no-print">
+          <h2>함께 쓰기 좋은 자료</h2>
+          <p><a href="sla-calculator.html">공공 정보시스템 SLA 위약금 계산기</a>: 한 달 장애 기록으로 평가등급과 위약금을 미리 계산합니다.</p>
+          <p>Doneline은 장애·요청 처리 기록을 남기면 고객사별 월간 실적 보고서를 엑셀로 만들어 드립니다.</p>
+          <p><a class="btn primary" href="index.html">Doneline 알아보기</a></p>
+        </section>
+      </div>
+    </main>
+
+    <footer class="foot">
+      <div class="wrap foot-in">
+        <span>© 2026 Doneline</span>
+        <span
+          ><a href="https://doneline.pages.dev/terms">이용약관</a> ·
+          <a href="https://doneline.pages.dev/privacy"><strong>개인정보처리방침</strong></a></span
+        >
+        <span>문의 <a href="mailto:doneline.team@gmail.com">doneline.team@gmail.com</a></span>
+      </div>
+    </footer>
+
+    <script>
+      // 가이드 1.1.1·1.1.2 표의 17개 점검항목. [항목번호, 절차명, 분야, A4 권고 여부]
+      // A4 권고 여부가 false인 항목은 원문 표에서 A4 칸이 비어 있어 A4 점검 대상이 아니다(1.1.1·1.1.2 동일).
+      const ITEMS = [
+        ['①-1.1', '요청관리', '인프라', false],
+        ['①-1.2', '변경관리', '인프라', true],
+        ['①-1.3', '장애관리', '인프라', true],
+        ['①-1.4', '문제관리', '인프라', true],
+        ['①-1.5', '구성관리', '인프라', false],
+        ['①-1.6', '이벤트관리', '인프라', false],
+        ['①-1.7', '서비스수준관리', '인프라', true],
+        ['①-1.8', '백업관리', '인프라', true],
+        ['①-2.1', '요청관리', 'AP', false],
+        ['①-2.2', '변경관리', 'AP', true],
+        ['①-2.3', '장애관리', 'AP', true],
+        ['①-2.4', '문제관리', 'AP', true],
+        ['①-2.5', '배포관리', 'AP', true],
+        ['①-2.6', '테스트관리', 'AP', true],
+        ['①-2.7', '연계관리', 'AP', false],
+        ['①-2.8', '형상관리', 'AP', true],
+        ['①-2.9', '운영상태관리', 'AP', false],
+      ];
+      const $ = (id) => document.getElementById(id);
+      const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+      // 표를 한 번만 만든다. 분야가 바뀌는 곳에 구분 행을 넣고, 각 행에 두 개의 체크칸(.p = 1.1.1, .s = 1.1.2)을 둔다.
+      // A4로 바꾸면 행을 지우지 않고 숨기기만 해서, 등급을 다시 바꿔도 체크가 남는다.
+      let html = '';
+      ITEMS.forEach(([no, name, field, a4], i) => {
+        if (i === 0 || ITEMS[i - 1][2] !== field)
+          html += '<tr class="sec" data-field="' + field + '"><td colspan="5"></td></tr>';
+        html +=
+          '<tr data-i="' + i + '"><td>' + no + '</td><td>' + esc(name) + '</td><td class="c tag req"></td>' +
+          '<td class="c"><input type="checkbox" class="p" aria-label="' + esc(field + ' ' + name) + ' 절차서 있음" /></td>' +
+          '<td class="c"><input type="checkbox" class="s" aria-label="' + esc(field + ' ' + name) + ' 시스템 처리" /></td></tr>';
+      });
+      $('rows').innerHTML = html;
+
+      // 등급과 체크 상태로 점수·미충족 목록을 다시 그린다. 입력이 바뀔 때마다 호출된다.
+      function calc() {
+        const g = $('sysGrade').value;
+        const isA4 = g === 'A4';
+        // A1~A3: 17개 모두 필수. A4: 권고 표시된 11개만 점검(점수 없음).
+        const targets = ITEMS.map((it, i) => i).filter((i) => !isA4 || ITEMS[i][3]);
+        document.querySelectorAll('#rows tr[data-i]').forEach((tr) => {
+          const i = Number(tr.dataset.i);
+          tr.hidden = !targets.includes(i);
+          tr.querySelector('.req').textContent = isA4 ? '권고' : '필수';
+        });
+        // 분야 구분 행의 개수는 지금 보이는 점검 대상 수로 다시 적는다(A4: 인프라 5개, AP 6개).
+        document.querySelectorAll('#rows tr.sec').forEach((tr) => {
+          const f = tr.dataset.field;
+          tr.firstChild.textContent = f + ' 분야 (' + targets.filter((i) => ITEMS[i][2] === f).length + '개)';
+        });
+        $('dupRow').hidden = g !== 'A1';
+        $('sysPanel').hidden = isA4;
+        $('gradeNote').textContent = isA4
+          ? 'A4등급은 권고 대상입니다. 원문 표에서 A4 칸이 권고로 표시된 11개 절차만 점검하고 점수는 계산하지 않습니다.'
+          : g + '등급은 17개 절차 모두 필수이며, 1.1.1과 1.1.2를 각각 충족 항목 수 ÷ 17로 점수를 냅니다.' +
+            (g === 'A1' ? ' A1등급은 관리시스템을 다중화해야 1.1.2가 인정됩니다.' : '');
+        $('sysHead').innerHTML = (isA4 ? '기록·관리' : '시스템 처리') + '<br /><span class="tag">1.1.2</span>';
+        $('colNote').textContent = isA4
+          ? '절차서 있음: 흐름도, 역할과 책임, KPI가 정의된 절차서가 있다. 기록·관리: 그 절차의 기록·관리를 수행한다.'
+          : '절차서 있음: 흐름도, 수행 절차별·조직별 역할과 책임, KPI가 정의된 절차서가 있고 그대로 수행한다. 시스템 처리: 그 절차의 요청·승인·결과 확인을 관리시스템(ITSM 또는 절차별 개별 시스템)에서 처리하고 이력을 추적할 수 있으며, 증적자료로 확인된다(2번 인정 조건 참고).';
+
+        // A1은 가이드에 "관리시스템을 다중화하여 구축·운영하는 경우에만 인정"이라고 돼 있어, 다중화가 없으면
+        // 절차별 체크와 관계없이 1.1.2 항목을 인정하지 않는다. 다른 인정 조건은 절차별 체크의 정의(colNote)에 담았다.
+        const gate = g === 'A1' && !$('isDup').checked
+          ? 'A1등급은 관리시스템을 다중화해 구축·운영하는 경우에만 1.1.2가 인정되므로, 다중화하지 않으면 1.1.2 항목이 인정되지 않습니다.'
+          : '';
+
+        const rowOf = (i) => document.querySelector('#rows tr[data-i="' + i + '"]');
+        const label = (i) => ITEMS[i][0] + ' ' + ITEMS[i][1] + '(' + ITEMS[i][2] + ')';
+        const missP = targets.filter((i) => !rowOf(i).querySelector('.p').checked);
+        const missS = targets.filter((i) => gate || !rowOf(i).querySelector('.s').checked);
+        const n = targets.length;
+        const okP = n - missP.length;
+        const okS = n - missS.length;
+        // 가이드 예시(7/17 = 0.41점)처럼 소수 둘째 자리로 표시한다.
+        const score = (k) => (Math.round((k / n) * 100) / 100).toFixed(2);
+        const line = (title, ok, miss) =>
+          '<p class="big-result">' + title + ': ' + ok + ' / ' + n + (isA4 ? '개 갖춤' : '개 충족 · ' + score(ok) + '점') + '</p>' +
+          (miss.length
+            ? '<p class="note">' + (isA4 ? '갖추지 않은 권고 항목' : '미충족') + ': ' + miss.map(label).join(', ') + '</p>'
+            : '<p class="note">' + (isA4 ? '권고 항목을 모두 갖췄습니다.' : '모든 항목 충족입니다.') + '</p>');
+        $('result').innerHTML =
+          line('1.1.1 절차서 마련', okP, missP) +
+          (gate ? '<p class="warn">' + esc(gate) + '</p>' : '') +
+          line('1.1.2 ' + (isA4 ? '절차별 기록·관리' : '관리시스템 도입·운영'), okS, missS) +
+          (isA4 ? '<p class="note">A4등급은 점검만 하고 점수는 계산하지 않습니다.</p>' : '') +
+          (isA4
+            ? ''
+            : '<p class="note">점검 때 확인하는 증적(가이드 예시): 1.1.1은 절차서, 1.1.2는 17개 절차를 시스템화하여 운영하는 현황과 관리시스템의 구축·운영을 확인할 수 있는 증적자료.</p>');
+      }
+
+      // 화면에 보이는(점검 대상인) 행만 한꺼번에 체크하거나 해제한다.
+      function setAll(v) {
+        document.querySelectorAll('#rows tr[data-i]:not([hidden]) input').forEach((c) => (c.checked = v));
+        calc();
+      }
+      $('allOn').onclick = () => setAll(true);
+      $('allOff').onclick = () => setAll(false);
+      document.addEventListener('change', calc);
+      calc();
+    </script>
+  </body>
+</html>
